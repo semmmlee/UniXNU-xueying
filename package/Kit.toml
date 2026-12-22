@@ -1,0 +1,10 @@
+schema = 1
+
+[kit]
+name = "xueying"
+version = "0.1.0"
+description = "OnePlus Open (CPH2551 / xueying, SM8550) board package placeholder"
+
+[match]
+arch = "AARCH64"
+fdt_compatible = ["oneplus,xueying", "oneplus,cph2551"]

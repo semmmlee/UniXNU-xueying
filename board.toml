@@ -1,0 +1,196 @@
+schema_version = 2
+
+# OnePlus Open (CPH2551 / board codename "xueying", project OP5973L1; sibling OPPO Find N3 PHN110)
+# Qualcomm Snapdragon 8 Gen 2 (SM8550-AB / kalama), foldable inner display 2440x2268 @ 120 Hz.
+# Derived from the UniXNU Format 2 template and SM8550 reference boards (UniXNU-sheng, UniXNU-aston).
+# Initial bring-up targets the unfolded inner display only with Android userdata untouched (dedicated "unixnu" GPT partition).
+
+[board]
+example = false
+name = "xueying"
+soc = "SM8550"
+soc_source = "sm8550"
+os_profile = "ipados-27.0.1-24A446"
+description = "OnePlus Open (CPH2551 / xueying) SM8550"
+kit = "xueying"
+
+[arch]
+# SM8550 default hybrid mode: 16 KiB CPU pages + 4 KiB GPU SMMU pages.
+# Optional 4 KiB CPU mode is provided by configs/xueying_ipados27_4k_defconfig.
+page_size = 16384
+
+[userdata]
+# Dedicated 150.00 GiB GPT partition named "unixnu" (sda15) carved losslessly from the
+# tail of userdata (sda14) via F2FS_IOC_RESIZE_FS + UniXNU dual_sys gpt.py on CPH2551.
+partition = "unixnu"
+first_lba = 84491008
+last_lba = 123812607
+lba_bytes = 4096
+
+[components]
+# Stage-A / Phase-1 bring-up set (all canonical IDs from UniXNU/components.toml).
+# Transitive dependencies tracked in porting.toml:
+#   ShengUfs -> VirtioMmioBlock, VerifiedRoot
+#   Adreno740 -> Sm8550Platform, AdrenoPM4, AdrenoFirmware, ArmSmmu4K
+#   NativeMetal -> Adreno740, AdrenoPM4
+# Deferred to later stages: Goodix GT9966 SPI touch (QcomGeniSpi + custom HID driver),
+# Ath12kWifi (with PMK8550 GPIO3 32.768 kHz sleep_clk), QcaBluetooth, QcomDwc3, QcomIris, NativeIOA2Audio.
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "XnuPrelink",
+  "DarwinBoot",
+  "ShengUfs",
+  "RamBlock",
+  "GopFramebuffer",
+  "AppleKeyStoreState",
+  "Adreno740",
+  "NativeMetal",
+]
+
+[kernel]
+defconfig = "xueying_ipados27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+patch_series = [
+  "arch:patches/xnu/series",
+  "soc:patches/xnu-12377/series",
+  "os:patches/xnu/series",
+  "device:patches/xnu-12377/series",
+]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "component:ShengUfs",
+  "component:RamBlock",
+  "component:AppleKeyStoreState",
+  "component:Adreno740",
+]
+
+[device_tree]
+source = "device:dts/xueying.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# UEFI platform overlay lives in ./uefi-overlay (and sibling ../uefi-xueying) applied onto Mu-Silicium / uefi-sheng.
+config = "xueying"
+dsc = "Platforms/OnePlus/xueyingPkg/xueying.dsc"
+fd = "Build/xueyingPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}",
+  "{uefi}/Platforms/OnePlus",
+  "{tree}/package",
+  "{tree}/drivers/DarwinBoot",
+  "{edk2}",
+  "{uefi}/Common/Mu",
+  "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm",
+  "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI",
+  "{uefi}/Silicium-ACPI/Platforms/OnePlus",
+  "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+]
+
+[firmware.defines]
+DEVICE_MODEL = "xueying"
+XUEYING_VENDOR_HW = "0"
+USE_CUSTOM_DISPLAY_DRIVER = "0"
+ENABLE_SECUREBOOT = "0"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "xueying-bringup"
+
+[bootimg]
+# Supply the device's own extracted firmware DTB via `--dtb /path/to/xueying.dtb` or unixnu.local.toml.
+# Preserve ABL's continuous splash framebuffer region (0xB8000000, size 0x02B00000).
+dtb_node = [
+  { path = "/reserved-memory/splash_region", props = [
+    { name = "label", type = "s", value = "cont_splash_region" },
+    { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] },
+  ] },
+]
+
+[bootimg.image]
+header_version = 4
+embed_ramdisk_in_kernel = true
+ramdisk_compression = "uefi-chunks"
+
+[payload]
+volume = "XUEYINGESP"
+size_mib = 192
+loader = "firmware"
+title = "UniXNU (OnePlus Open)"
+panic_screen = true
+# Minimal Stage-A boot arguments: verbose serial/framebuffer log, GOP scanout, AKS state, no watchdog/audio/wifi yet.
+kernel_args = [
+  "-v",
+  "serial=3",
+  "debug=0x14e",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "offline-mobile-graphics-load=1",
+  "offline-mobile-graphics-client=1",
+  "offline-legacy-register=1",
+  "offline-legacy-gop=1",
+  "offline-key-events=1",
+  "aks=1",
+  "aks-sls=3",
+  "smp=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "fb-bgra=1",
+  "disable-watchdogd=1",
+  "lite=1",
+]
+
+[payload.runtime]
+tool = "scripts/build-boot-runtime.py"
+target = "ios27"
+build = "24A446"
+gpu_backend = "native"
+# Fits comfortably inside the 150 GiB unixnu partition (leaves room for rootfs + 1 GiB log reserve).
+data_gib = 120
+skip_setup = true
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+
+[payload.adt]
+# iPadOS 27 profile chip ID (8142); override unique_chip_id via --unique-chip-id or UNIXNU_UNIQUE_CHIP_ID.
+chip_id = "8142"
+owned_memory_size = "0x130000000"
+packed_data_ramdisk = true
+persistent_data = true
+unique_chip_id = "required"
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"
+
+[adt.product.u32]
+thin-bezel = 1
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+
+[adt.chosen.u32]
+# SM8550 has no CTRR.
+kernel-ctrr-to-be-enabled = 0
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ipados-27.0.1-24A446" = "xueying_ipados27_defconfig"

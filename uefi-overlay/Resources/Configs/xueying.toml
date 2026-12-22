@@ -1,0 +1,20 @@
+# Boot Shim Configs for OnePlus Open (CPH2551 / xueying, SM8550)
+[boot_shim]
+requires_kernel_header = true
+
+# UEFI FD Configs (verified inside OEM 0xA7000000+0x400000 window from dumped
+# CPH2551_16.0.5.1301(EX01) uefiplat.cfg; matches uefi-sheng/aston.toml and SHENG_RD_MAILBOX_ADDR 0xA70FF000).
+[uefi_fd]
+base = 0xA7100000
+size = 0x300000
+
+# Android Boot Image Kernel Configs
+[boot_image_kernel]
+kernel_compression = "gzip"
+append_dtb         = true
+
+# Android Boot Image Configs (OnePlus SM8550 uses header v4)
+[boot_image]
+header_version = 4
+os_version     = "16.0.0"
+os_patch_level = "2026-06"

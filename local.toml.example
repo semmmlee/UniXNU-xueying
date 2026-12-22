@@ -1,0 +1,7 @@
+# Copy to local.toml (ignored by Git) for machine-specific source overrides.
+# Relative paths resolve from this file's directory.
+
+[[source]]
+kind = "soc"
+name = "sm8550"
+local = "../UniXNU-sm8550-common"

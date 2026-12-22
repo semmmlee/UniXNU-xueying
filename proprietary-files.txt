@@ -1,0 +1,24 @@
+# Proprietary firmware inventory for OnePlus Open (CPH2551 / xueying, OP5973L1).
+# Do NOT commit any OEM binaries, firmware dumps, keys, or captured device data to this repository.
+# Extract all required files independently from your own OnePlus Open / official OxygenOS OTA.
+# Files placed locally belong under .cache/firmware/ (git-ignored).
+#
+# Reference firmware partition list (OnePlus Open CPH2551, A/B slots):
+#   abl.img, aop.img, aop_config.img, bluetooth.img, cpucp.img, devcfg.img, dsp.img,
+#   engineering_cdt.img, featenabler.img, hyp.img, imagefv.img, keymaster.img, modem.img,
+#   oplus_sec.img, qupfw.img, shrm.img, splash.img, tz.img, uefi.img, uefisecapp.img,
+#   xbl.img, xbl_config.img, xbl_ramdump.img
+#
+# Stage-1 (UEFI bring-up via uefi-xueying):
+#   - uefi.img / xbl.img   -> extract uefiplat.cfg, DXE modules (if enabling XUEYING_VENDOR_HW=1), panel XMLs
+#   - Device DTB           -> dump live Android FDT (/sys/firmware/fdt) or unpack vendor_boot/dtb
+#   - GPT partition table  -> `sgdisk -p /dev/block/sda` (4096-byte sectors)
+#
+# Stage-2/3 (GPU acceleration):
+#   - /vendor/firmware/a740_zap.mbn (OnePlus-signed Adreno 740 ZAP shader)
+#   - GMU/SQE inputs follow UniXNU scripts/data/adreno-inputs.json
+#
+# Later stages (optional peripherals):
+#   - /vendor/firmware/vpu30_4v.mbn (Iris VPU30 video codec firmware for QcomIris)
+#   - WCN7850 Wi-Fi/BT firmware and board-2.bin (for Ath12kWifi / QcaBluetooth)
+#   - ADSP / AudioReach topology and TFA9873 speaker calibration (for NativeIOA2Audio)

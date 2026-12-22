@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// Minimal standalone ABL-matching DTB source for OnePlus Open (CPH2551 / xueying, SM8550, 16 GiB).
+// Contains no proprietary firmware data and no external includes, so GitHub Actions CI can compile
+// a clean boot.img DTB with `dtc` when no user-supplied unit DTB URL is provided.
+/dts-v1/;
+
+/ {
+    #address-cells = <2>;
+    #size-cells = <2>;
+    model = "OnePlus Open (xueying)";
+    compatible = "oneplus,xueying", "oneplus,cph2551", "qcom,kalama-mtp", "qcom,kalama", "qcom,mtp";
+    qcom,msm-id = <0x207 0x20000 0x207 0x10000 0x218 0x20000 0x218 0x10000>;
+    qcom,board-id = <0x10008 0x0>;
+
+    chosen {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        bootargs = "";
+    };
+
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x0 0x80000000 0x0 0x00e00000
+               0x0 0x811d0000 0x0 0x56e30000
+               0x0 0xd8140000 0x0 0x00020000
+               0x0 0xe1bb0000 0x0 0x1e450000
+               0x8 0x80000000 0x0 0x35700000
+               0x8 0xc0000000 0x1 0x40000000
+               0xa 0x00000000 0x2 0x00000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        gunyah_hyp_region@80000000 {
+            reg = <0x0 0x80000000 0x0 0x00a00000>;
+            no-map;
+        };
+
+        cpusys_vm_region@80a00000 {
+            reg = <0x0 0x80a00000 0x0 0x00400000>;
+            no-map;
+        };
+
+        mpss_region@89800000 {
+            reg = <0x0 0x8a800000 0x0 0x10800000>;
+            no-map;
+        };
+
+        adspslpi_region@9ea00000 {
+            reg = <0x0 0x9ea00000 0x0 0x04880000>;
+            no-map;
+        };
+
+        splash_region {
+            label = "cont_splash_region";
+            reg = <0x0 0xb8000000 0x0 0x02b00000>;
+            no-map;
+        };
+
+        mpss_dsm_region@d4d00000 {
+            reg = <0x0 0xd4d00000 0x0 0x03300000>;
+            no-map;
+        };
+
+        xbl_sc_region@d8100000 {
+            reg = <0x0 0xd8100000 0x0 0x00040000>;
+            no-map;
+        };
+
+        cpucp_fw_region@d8140000 {
+            reg = <0x0 0xd8140000 0x0 0x001c0000>;
+            no-map;
+        };
+
+        qtee_region@d8300000 {
+            reg = <0x0 0xd8300000 0x0 0x00500000>;
+            no-map;
+        };
+
+        tzapps_region@d8800000 {
+            reg = <0x0 0xd8800000 0x0 0x07400000>;
+            no-map;
+        };
+
+        hwfence-shmem {
+            reg = <0x0 0xe6440000 0x0 0x002dd000>;
+            no-map;
+        };
+
+        trust_ui_vm_region@f3800000 {
+            reg = <0x0 0xf3800000 0x0 0x04200000>;
+            no-map;
+        };
+
+        llcc_lpi_region@ff800000 {
+            reg = <0x0 0xff800000 0x0 0x00600000>;
+            no-map;
+        };
+    };
+};

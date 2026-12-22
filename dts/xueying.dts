@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+// OnePlus Open (CPH2551 / xueying, OP5973L1; sibling OPPO Find N3 PHN110) — SM8550 (kalama)
+// Hardware description for UniXNU ADT generation.
+// Note: The Android boot image carries the device's own firmware DTB separately.
+// Memory reservations below match the verified SM8550 layout documented in docs/HARDWARE.md
+// and uefi-xueying Platforms/OnePlus/xueyingPkg/Library/MemoryMapLib/MemoryMapLib.c.
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "OnePlus Open";
+    compatible = "oneplus,xueying", "oneplus,cph2551", "qcom,sm8550";
+    // Verified from live CPH2551_16.0.5.1301(EX01) firmware DTB for OnePlus Open ABL matching.
+    qcom,msm-id = <0x207 0x20000 0x207 0x10000 0x218 0x20000 0x218 0x10000>;
+    qcom,board-id = <0x10008 0x0>;
+
+    // WCN7850 Wi-Fi 6E over PCIe0 (note: requires PMK8550 GPIO3 32.768 kHz sleep_clk at bring-up).
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    // WCN7850 Bluetooth 5.3 over GENI UART.
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+
+    // Initial handoff DRAM window plus verified 16 GiB high-bank extents (CPH2551 live DTB).
+    // DarwinBoot expands/manages owned memory from the UEFI memory map.
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000
+               0x8 0x80000000 0 0x35700000
+               0x8 0xc0000000 0x3 0x40000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        gunyah_hyp_region: gunyah_hyp_region@80000000 {
+            reg = <0 0x80000000 0 0x00a00000>;
+            no-map;
+        };
+
+        cpusys_vm_region: cpusys_vm_region@80a00000 {
+            reg = <0 0x80a00000 0 0x00400000>;
+            no-map;
+        };
+
+        pil_region: pil_region@8a800000 {
+            reg = <0 0x8a800000 0 0x18280000>;
+            no-map;
+        };
+
+        adspslpi_region: adspslpi_region@9ea00000 {
+            reg = <0 0x9ea00000 0 0x04880000>;
+            no-map;
+        };
+
+        // ABL continuous splash framebuffer (unfolded inner panel: 2440x2268, 32-bit BGRA, stride 9760).
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x02b00000>;
+            no-map;
+        };
+
+        mpss_dsm_region: mpss_dsm_region@d4d00000 {
+            reg = <0 0xd4d00000 0 0x03300000>;
+            no-map;
+        };
+
+        tzapps_region: tzapps_region@d8800000 {
+            reg = <0 0xd8800000 0 0x07400000>;
+            no-map;
+        };
+
+        hwfence_shmem: hwfence-shmem@e6440000 {
+            reg = <0 0xe6440000 0 0x002dd000>;
+            no-map;
+        };
+
+        trust_ui_vm_region: trust_ui_vm_region@f3800000 {
+            reg = <0 0xf3800000 0 0x04200000>;
+            no-map;
+        };
+
+        llcc_lpi_region: llcc_lpi_region@ff800000 {
+            reg = <0 0xff800000 0 0x00600000>;
+            no-map;
+        };
+    };
+};
+
+// SM8550 CPU topology: cpu0-2 Cortex-A510 (E cluster), cpu3-4 A715 + cpu5-6 A710 + cpu7 X3 (P cluster).
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+&gpu { status = "okay"; };
+&gmu { status = "okay"; };
+&gpu_smmu { status = "okay"; };
