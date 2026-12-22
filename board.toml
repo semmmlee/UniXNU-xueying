@@ -12,7 +12,8 @@ soc = "SM8550"
 soc_source = "sm8550"
 os_profile = "macos-27.3-26C5035r"
 description = "OnePlus Open (CPH2551 / xueying) SM8550 — macOS 27.3"
-kit = "xueying"
+# The upstream arm64e storage adapter looks up the device package at kits/sheng.
+kit = "sheng"
 
 [arch]
 # SM8550 default hybrid mode: 16 KiB CPU pages + 4 KiB GPU SMMU pages.
@@ -67,6 +68,8 @@ archives = [
   "component:RamBlock",
   "component:AppleKeyStoreState",
   "component:Adreno740",
+  "build-adreno740-kits.py",
+  "build-adreno740-accelerator.py",
 ]
 
 [device_tree]
@@ -105,6 +108,8 @@ SHIP_MODE = "FALSE"
 BUILDID_STRING = "xueying-bringup"
 
 [bootimg]
+# Conservative ceiling matching both stock boot slots (192 MiB).
+max_image_bytes = 201326592
 # Supply the device's own extracted firmware DTB via `--dtb /path/to/xueying.dtb` or unixnu.local.toml.
 # Preserve ABL's continuous splash framebuffer region (0xB8000000, size 0x02B00000).
 dtb_node = [
@@ -118,7 +123,6 @@ dtb_node = [
 header_version = 4
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
-max_image_bytes = 202375168
 
 [payload]
 volume = "XUEYINGESP"

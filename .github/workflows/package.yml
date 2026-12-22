@@ -2,10 +2,7 @@ name: package
 
 # Cloud macOS build workflow for OnePlus Open (CPH2551 / xueying, SM8550).
 # Adapted from UniXNU/examples/device/.github/workflows/package.yml.
-# Before running on GitHub Actions:
-#   1. Push UniXNU-xueying and uefi-xueying (with your target uefi-sheng overlay) to GitHub.
-#   2. Replace YOUR_GITHUB_USER/uefi-xueying below with your actual repository slug.
-#   3. Set optional secrets UNIXNU_UNIQUE_CHIP_ID and UNIXNU_LAB_PASSWORD in repository settings.
+# The device overlay is tracked here. Keep all OEM firmware and installation disks local.
 
 on:
   workflow_dispatch:
@@ -26,7 +23,7 @@ on:
         options: ["native", "m2v"]
         default: "native"
       unixnu_ref:
-        description: "UniXNU core ref (empty: match this branch if it exists on UniXNU/UniXNU, else main)"
+        description: "UniXNU core ref (empty: main, pinned at preflight)"
         type: string
         default: ""
       init_data:
@@ -62,7 +59,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      core_rev: ${{ steps.core.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+      - uses: actions/checkout@v4
+        id: core
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ inputs.unixnu_ref || 'main' }}
+          path: UniXNU
+      - name: Check package inputs
+        run: |
+          python3 UniXNU/scripts/porting-record.py check --device device
+          python3 device/scripts/check-package.py --unixnu UniXNU
+          bash device/scripts/package.sh --dry-run --skip-extract --os "$OS_INPUT" --page-size "$PAGE_INPUT" --unixnu ../UniXNU
+        env:
+          OS_INPUT: ${{ inputs.os }}
+          PAGE_INPUT: ${{ inputs.page_size }}
   package:
+    needs: preflight
     runs-on: macos-26
     timeout-minutes: 360
     env:
@@ -71,7 +91,7 @@ jobs:
       - name: resolve refs and build paths
         id: refs
         env:
-          INPUT_UNIXNU_REF: ${{ inputs.unixnu_ref }}
+          INPUT_UNIXNU_REF: ${{ needs.preflight.outputs.core_rev }}
           BRANCH_NAME: ${{ github.ref_name }}
           OS_INPUT: ${{ inputs.os }}
           PAGE_INPUT: ${{ inputs.page_size }}

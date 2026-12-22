@@ -2,11 +2,11 @@
 
 Format 2 [UniXNU](https://github.com/UniXNU/UniXNU) device repository scaffold for the **OnePlus Open** (model `CPH2551`, project `OP5973L1`, codename `xueying`; Qualcomm Snapdragon 8 Gen 2 / `SM8550`).
 
-> **Status:** Initial Format 2 scaffold (`configuration`, `packaging`, and `diagnostics` files created). Not yet built on Linux/macOS or tested on hardware. No proprietary OEM firmware or Apple binaries are included.
+> **Status** The macOS port is in bring-up. A successful package build does not demonstrate a hardware boot. OEM GPU firmware and board-specific power tables are excluded from public builds.
 
 ## Scope
 
-- **Target OS profile:** `ipados-27.0.1-24A446` (16 KiB CPU + 4 KiB GPU SMMU hybrid default; optional 4 KiB CPU config in `configs/xueying_ipados27_4k_defconfig`).
+- **Target OS profile:** `macos-27.3-26C5035r` (16 KiB CPU + 4 KiB GPU SMMU hybrid default; optional 4 KiB CPU config in `configs/xueying_macos_4k_defconfig`).
 - **Display target:** Unfolded inner display only (`2440×2268` @ 120 Hz, `0xB8000000`). Cover screen & hinge are deferred.
 - **Storage strategy:** Dedicated GPT partition named `unixnu` (leaves Android `userdata` untouched).
 - **Sibling repositories:**
@@ -20,7 +20,7 @@ Windows PowerShell is not supported for building XNU or EDK2 firmware. On Linux 
 
 ```sh
 cd ../UniXNU
-./unixnu defconfig xueying_ipados27_defconfig -D ../UniXNU-xueying
+./unixnu defconfig xueying_macos_defconfig -D ../UniXNU-xueying
 ./unixnu fetch
 ./unixnu status --json
 python3 scripts/porting-record.py check --device ../UniXNU-xueying
@@ -29,15 +29,20 @@ python3 scripts/porting-record.py check --device ../UniXNU-xueying
 For packaging dry-run from this repository:
 
 ```sh
-scripts/package.sh --dry-run --os 27 --page-size 16k --gpu-backend native
+scripts/package.sh --dry-run --os macos --page-size 16k --gpu-backend native
 ```
 
-## Required Device Inputs Before First Boot
+## First installation
 
-1. Full backup of critical partitions (`boot`, `init_boot`, `vendor_boot`, `persist`, `modemst1/2`, `fsg`).
-2. Dumped Android FDT (`/sys/firmware/fdt` or extracted from `vendor_boot`) to reconcile `/reserved-memory` against [docs/HARDWARE.md](docs/HARDWARE.md) and `uefi-xueying`.
-3. `uefiplat.cfg` extracted from `uefi.img` / `xbl.img` to confirm `FD_BASE` / `FD_SIZE` (`0xC7CC0000+0x400000` vs `0xA7100000+0x300000`).
-4. 4 KiB-sector GPT layout (`sgdisk -p /dev/block/sda`) before populating `[userdata]` `first_lba`/`last_lba`.
+Run `python3 scripts/check-package.py` from this checkout with a sibling UniXNU checkout. The upstream arm64e adapter expects the Open package at `kits/sheng`. The board identity and output directory remain `xueying`.
+
+The workflow builds boot and payload artifacts. Build the separate system disk locally on a configured macOS or Linux host, using the same 26C5035r inputs and the shipped policy headers. Run from this device repository after the fetch step.
+
+```sh
+python3 scripts/build-root-storage.py --ipsw /path/to/26C5035r.ipsw
+```
+
+If the boot workflow overrides the default Data size, pass the same value via `--data-gib`. The helper creates `unixnu/unixnu-root.img` and its JSON report under the UniXNU build directory. It checks the three images and block tables, reserves Data and log space, and never invokes a flashing utility. Use only the dedicated `unixnu` partition. Never use Android `userdata`. Review the actual GPT layout and preserve the original backups before any device test. Initial boot testing is limited to the unfolded inner panel and temporary boot.
 
 ## References
 
