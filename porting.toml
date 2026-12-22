@@ -9,7 +9,7 @@ summary = "Format 2 UniXNU port for OnePlus Open (CPH2551 / xueying, SM8550) tar
 [[area]]
 id = "configuration"
 status = "implemented"
-components = ["AppleKeyStoreState", "SoftwareAES"]
+components = ["AppleKeyStoreState"]
 paths = ["board.toml", "feeds.toml", "local.toml.example", "configs/**", ".github/**", ".gitignore", "LICENSE"]
 inputs = ["SM8550-AB (kalama) SoC, macOS 27.3 (26C5035r, Mac17,11) default profile, UniXNU-sm8550-common pinned at commit 507be685956d29a7e0f256f44547b732618c5375."]
 configuration = ["board.toml schema_version = 2; board.name = xueying; board.soc = SM8550; board.os_profile = macos-27.3-26C5035r; [arch] page_size = 16384.", "feeds.toml pins sm8550 to UniXNU-sm8550-common 507be685956d29a7e0f256f44547b732618c5375; configs/xueying_macos_defconfig (default) and xueying_macos_4k_defconfig provided."]

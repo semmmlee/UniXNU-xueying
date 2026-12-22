@@ -42,7 +42,6 @@ include = [
   "DarwinBoot",
   "ShengUfs",
   "RamBlock",
-  "SoftwareAES",
   "GopFramebuffer",
   "AppleKeyStoreState",
   "Adreno740",
@@ -66,7 +65,6 @@ archives = [
   "build-libpthread-kernel.py",
   "component:ShengUfs",
   "component:RamBlock",
-  "component:SoftwareAES",
   "component:AppleKeyStoreState",
   "component:Adreno740",
 ]
