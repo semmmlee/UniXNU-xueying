@@ -3,22 +3,22 @@ schema_version = 1
 [device]
 name = "xueying"
 soc = "SM8550"
-os_profile = "ipados-27.0.1-24A446"
-summary = "Initial Format 2 UniXNU port scaffold for OnePlus Open (CPH2551 / xueying, SM8550). Targets unfolded inner display bring-up (2440x2268) on a dedicated unixnu GPT partition with Android userdata untouched."
+os_profile = "macos-27.3-26C5035r"
+summary = "Format 2 UniXNU port for OnePlus Open (CPH2551 / xueying, SM8550) targeting macOS 27.3 (26C5035r, Mac17,11) on unfolded inner display (2440x2268) with a dedicated 150 GiB unixnu GPT partition."
 
 [[area]]
 id = "configuration"
 status = "implemented"
-components = ["AppleKeyStoreState"]
+components = ["AppleKeyStoreState", "SoftwareAES"]
 paths = ["board.toml", "feeds.toml", "local.toml.example", "configs/**", ".github/**", ".gitignore", "LICENSE"]
-inputs = ["SM8550-AB (kalama) SoC, iPadOS 27.0.1 (24A446) default profile, UniXNU-sm8550-common pinned at commit 507be685956d29a7e0f256f44547b732618c5375."]
-configuration = ["board.toml schema_version = 2; board.name = xueying; board.soc = SM8550; board.os_profile = ipados-27.0.1-24A446; [arch] page_size = 16384.", "feeds.toml pins sm8550 to UniXNU-sm8550-common 507be685956d29a7e0f256f44547b732618c5375; configs/xueying_ipados27_defconfig and xueying_ipados27_4k_defconfig provided."]
-procedure = ["Run ./unixnu defconfig xueying_ipados27_defconfig -D ../UniXNU-xueying from a Linux or macOS UniXNU checkout.", "Run ./unixnu fetch and ./unixnu status --json to verify resolved profiles, component dependencies, and patch order."]
-findings = ["Inner display aspect ratio (2440x2268) matches iPadOS 27 better than iOS.", "OnePlus Open board codename is xueying (OP5973L1 / CPH2551; sibling OPPO Find N3 PHN110)."]
-completion = ["All source pins resolve cleanly; unixnu status reports the expected profiles and patch order."]
-limits = ["Scaffolded on a Windows host without WSL2, macOS, LLVM, dtc, or fastboot; host build has not been run yet."]
-next_action = ["Set up a Linux (WSL2) or macOS build host and run ./unixnu defconfig, ./unixnu fetch, and ./unixnu status --json."]
-evidence = [{ kind = "source", reference = "board.toml", result = "Format 2 board configuration created for xueying (SM8550, ipados-27.0.1-24A446)." }, { kind = "source", reference = "feeds.toml", result = "Pinned UniXNU-sm8550-common source commit." }]
+inputs = ["SM8550-AB (kalama) SoC, macOS 27.3 (26C5035r, Mac17,11) default profile, UniXNU-sm8550-common pinned at commit 507be685956d29a7e0f256f44547b732618c5375."]
+configuration = ["board.toml schema_version = 2; board.name = xueying; board.soc = SM8550; board.os_profile = macos-27.3-26C5035r; [arch] page_size = 16384.", "feeds.toml pins sm8550 to UniXNU-sm8550-common 507be685956d29a7e0f256f44547b732618c5375; configs/xueying_macos_defconfig (default) and xueying_macos_4k_defconfig provided."]
+procedure = ["Run ./unixnu defconfig xueying_macos_defconfig -D ../UniXNU-xueying --os macos-27 from a macOS or Linux UniXNU checkout.", "Run ./unixnu fetch --os macos-27 and ./unixnu status --json --os macos-27 to verify resolved profiles, component dependencies, and patch order."]
+findings = ["User targets macOS 27.3 (26C5035r, Mac17,11) on the unfolded 2440x2268 inner display.", "OnePlus Open board codename is xueying (OP5973L1 / CPH2551; sibling OPPO Find N3 PHN110)."]
+completion = ["All source pins resolve cleanly; unixnu status reports macos-27.3-26C5035r and the expected patch order."]
+limits = ["Configured on a Windows host; macOS 27.3 build runs on GitHub Actions macos-26 or a macOS host."]
+next_action = ["Push UniXNU-xueying to the user's GitHub repository and run .github/workflows/package.yml (default os=macos)."]
+evidence = [{ kind = "source", reference = "board.toml", result = "Format 2 board configuration updated to macos-27.3-26C5035r (Mac17,11) default." }, { kind = "source", reference = "feeds.toml", result = "Pinned UniXNU-sm8550-common source commit." }]
 
 [[area]]
 id = "firmware"

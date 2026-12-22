@@ -13,8 +13,8 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["27", "macos", "26", "17"]
-        default: "27"
+        options: ["macos", "27", "26", "17"]
+        default: "macos"
       page_size:
         description: "CPU page size (16k/4k hybrid default for 27; 4k optional)"
         type: choice

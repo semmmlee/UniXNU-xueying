@@ -10,8 +10,8 @@ example = false
 name = "xueying"
 soc = "SM8550"
 soc_source = "sm8550"
-os_profile = "ipados-27.0.1-24A446"
-description = "OnePlus Open (CPH2551 / xueying) SM8550"
+os_profile = "macos-27.3-26C5035r"
+description = "OnePlus Open (CPH2551 / xueying) SM8550 — macOS 27.3"
 kit = "xueying"
 
 [arch]
@@ -42,6 +42,7 @@ include = [
   "DarwinBoot",
   "ShengUfs",
   "RamBlock",
+  "SoftwareAES",
   "GopFramebuffer",
   "AppleKeyStoreState",
   "Adreno740",
@@ -49,8 +50,8 @@ include = [
 ]
 
 [kernel]
-defconfig = "xueying_ipados27_defconfig"
-config_fragments = ["arch:configs/common.config", "os:configs/ipados.config"]
+defconfig = "xueying_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
 patch_series = [
   "arch:patches/xnu/series",
   "soc:patches/xnu-12377/series",
@@ -65,6 +66,7 @@ archives = [
   "build-libpthread-kernel.py",
   "component:ShengUfs",
   "component:RamBlock",
+  "component:SoftwareAES",
   "component:AppleKeyStoreState",
   "component:Adreno740",
 ]
@@ -118,49 +120,77 @@ dtb_node = [
 header_version = 4
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
+max_image_bytes = 202375168
 
 [payload]
 volume = "XUEYINGESP"
-size_mib = 192
+size_mib = 256
+root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
-title = "UniXNU (OnePlus Open)"
+title = "macOS 27.3 (OnePlus Open)"
 panic_screen = true
-# Minimal Stage-A boot arguments: verbose serial/framebuffer log, GOP scanout, AKS state, no watchdog/audio/wifi yet.
+# Stage-A macOS 27.3 boot arguments: verbose serial/framebuffer text console, APFS boot shim, AKS, Adreno addon.
 kernel_args = [
   "-v",
   "serial=3",
   "debug=0x14e",
+  "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
-  "offline-mobile-graphics-load=1",
-  "offline-mobile-graphics-client=1",
-  "offline-legacy-register=1",
-  "offline-legacy-gop=1",
-  "offline-key-events=1",
+  "native-source-storage=1",
+  "native-ufs-root=1",
+  "vc-text=1",
+  "apfs-boot-shim=1",
   "aks=1",
   "aks-sls=3",
+  "aks-data-identity=2",
+  "aks-keybag=1",
   "smp=1",
   "armcpu-spi-ipi=1",
   "armcpu-self-ipi=1",
+  "data-persist=2",
   "fb-bgra=1",
+  "gpu-addon=1",
+  "timebase-hz=24000000",
+  "vm_compression_limit=163840",
+  "ci-mps=0",
   "disable-watchdogd=1",
-  "lite=1",
 ]
+text_fixups = [
+  "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
+  "dyld_shared_cache_arm64e.03,5dfde50,c332082a,e303162a",
+  "appstoreagent,6d3388,412a009021801f91,c12a009021803391",
+  "dyld_shared_cache_arm64e.11,7389ac4,cbce2794,7bd32294",
+]
+
+[payload.install]
+title = "Initialize macOS Data and boot"
+confirm = "Erase macOS Data and initialize it from this installation seed?"
+confirm_titles = ["Initialize Data and boot"]
+confirm_args = ["data-reset=1"]
 
 [payload.runtime]
 tool = "scripts/build-boot-runtime.py"
-target = "ios27"
-build = "24A446"
+target = "macos27"
+build = "26C5035r"
+gpu_addon = true
 gpu_backend = "native"
-# Fits comfortably inside the 150 GiB unixnu partition (leaves room for rootfs + 1 GiB log reserve).
+data_seed_tool = "scripts/make-macos-data-seed.py"
+# Fits cleanly inside 150 GiB unixnu partition (16.4 GiB macOS root+SystemOS+App + 1 GiB log reserve -> 120 GiB leaves 12+ GiB margin)
 data_gib = 120
 skip_setup = true
+boot_shims = true
+apple_auth_compat = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 
 [payload.adt]
-# iPadOS 27 profile chip ID (8142); override unique_chip_id via --unique-chip-id or UNIXNU_UNIQUE_CHIP_ID.
-chip_id = "8142"
-owned_memory_size = "0x130000000"
+# T6050, the chip of Mac17,11.
+chip_id = "6050"
+owned_memory_size = "0x180000000"
+owned_memory_excluded_ranges = 64
+loader_inputs = true
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xd0000000:0x11000"]
 packed_data_ramdisk = true
 persistent_data = true
 unique_chip_id = "required"
@@ -174,6 +204,7 @@ thin-bezel = 1
 [adt.defaults.u32]
 sleep-disabled = 1
 vmm-present = 1
+"kern.maxvnodes" = 32768
 
 [adt.chosen.u32]
 # SM8550 has no CTRR.
@@ -193,4 +224,5 @@ home-button-type = 2
 unixnu = "../UniXNU"
 
 [package.defconfig]
+"macos-27.3-26C5035r" = "xueying_macos_defconfig"
 "ipados-27.0.1-24A446" = "xueying_ipados27_defconfig"
