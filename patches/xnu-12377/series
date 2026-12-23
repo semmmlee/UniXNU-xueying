@@ -1,2 +1,2 @@
-# Device-specific XNU 12377 (iPadOS 27.0.1 / 24A446) patches for OnePlus Open (xueying), one per line.
-# Common ARM64, SM8550 SoC, and OS patches are applied before this series.
+# OnePlus Open device patches for XNU 12377, after the arch, SoC and OS series.
+kernel-stack-shift.patch

@@ -193,12 +193,12 @@ id = "packaging"
 status = "implemented"
 components = ["XnuPrelink"]
 paths = ["scripts/package.sh", "package/Kit.toml", "patches/**", "scripts/check-package.py"]
-inputs = ["UniXNU scripts/package.sh template, XnuPrelink kit, empty device patch series placeholder, and board kit metadata."]
+inputs = ["UniXNU scripts/package.sh template, XnuPrelink kit, XNU 12377 device patch series, and board kit metadata."]
 configuration = ["board.toml [package] unixnu = ../UniXNU, [package.defconfig] maps ipados-27.0.1-24A446 to xueying_ipados27_defconfig."]
 procedure = ["Run scripts/package.sh --dry-run --os 27 --page-size 16k --gpu-backend native on a Linux or macOS host with Python 3.11+."]
-findings = ["scripts/package.sh is copied verbatim from UniXNU/templates/package.sh as required by UniXNU packaging rules.", "A Linux job checks the macOS package inputs before requesting the macOS host. The separate root disk stays local."]
+findings = ["scripts/package.sh is copied verbatim from UniXNU/templates/package.sh as required by UniXNU packaging rules.", "A Linux job checks the macOS package inputs before requesting the macOS host. The separate root disk stays local.", "The 26C5035r XnuPrelink fixture requires _unixnu_kernel_stack_shift. Follow UniXNU-sheng stack_init to derive it from the final allocation mask, keeping the original 16 KiB alignment and including guard pages for 4 KiB."]
 completion = ["Dry-run resolves paths and defconfig cleanly; full build produces kernel.macho, payload.img, and boot.img."]
-limits = ["Not yet executed on Linux or macOS host; Windows host lacks Python 3.11+, LLVM, dtc, and mtools."]
+limits = ["Run 14 passed the final kernel link but stopped during prelink. Full image creation and device boot remain unconfirmed."]
 next_action = ["Confirm kernel, firmware and payload build together on the macOS host."]
 evidence = [{ kind = "source", reference = "scripts/package.sh", result = "Standard UniXNU device packaging script installed." }, { kind = "source", reference = "package/Kit.toml", result = "Board kit metadata created for xueying." }]
 
