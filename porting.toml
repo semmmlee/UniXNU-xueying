@@ -54,13 +54,13 @@ status = "planned"
 components = ["ArmSmmu4K"]
 paths = ["dts/**", "package/*Smmu*", "package/*Memory*", "scripts/*smmu*", "scripts/*memory*"]
 inputs = ["Reconciled CPH2551_16.0.5.1301(EX01) uefiplat.cfg and live Android DTB /memory (16 GiB) and /reserved-memory; apps_smmu at 0x15000000 and gpu_smmu at 0x03DA0000; 16 KiB CPU + 4 KiB GPU hybrid page tables."]
-configuration = ["[arch] page_size = 16384 and CONFIG_XNU_ARM64_16K_PAGES=y (4 KiB optional in xueying_ipados27_4k_defconfig).", "uefi-overlay MemoryMapLib.c and dts/xueying.dts declare contiguous 0x80000000..0x100000000 regions, all verified no-map carveouts, and 16 GiB high banks (0x880000000+0x35700000, 0x8C0000000+0x340000000)."]
+configuration = ["[arch] page_size = 16384 and CONFIG_XNU_ARM64_16K_PAGES=y (4 KiB optional in xueying_ipados27_4k_defconfig).", "dts/xueying.dts declares the single contiguous ADT handoff window (0x80000000+0x80000000) required by devicetree.py; uefi-overlay MemoryMapLib.c declares the full 16 GiB RAM map (including high banks 0x880000000+0x35700000 and 0x8C0000000+0x340000000) and all verified no-map carveouts for DarwinBoot handoff."]
 procedure = ["Validate MemoryMapLib.c contiguity/alignment programmatically.", "Confirm XNU skips all firmware-owned carveouts and ArmSmmu4K handles 4 KiB GPU translations during Stage-A boot."]
-findings = ["Live CPH2551 dump showed PIL Reserved = 0x8A800000+0x18280000 (8 MiB smaller than initial draft), adspslpi tail at 0xA2A80000+0x00800000, mpss_dsm at 0xD4D00000+0x03300000, hwfence-shmem at 0xE6440000+0x002DD000, trust_ui_vm/oem_vm under 0xF3800000+0x0C000000, and llcc_lpi at 0xFF800000+0x00600000."]
+findings = ["Live CPH2551 dump showed PIL Reserved = 0x8A800000+0x18280000 (8 MiB smaller than initial draft), adspslpi tail at 0xA2A80000+0x00800000, mpss_dsm at 0xD4D00000+0x03300000, hwfence-shmem at 0xE6440000+0x002DD000, trust_ui_vm/oem_vm under 0xF3800000+0x0C000000, and llcc_lpi at 0xFF800000+0x00600000.", "Run #15 (874be95) completed XNU build, prelink, and UEFI package, then stopped at devicetree.py because ADT generation requires a single contiguous DRAM range in dts/xueying.dts; reduced memory@80000000 to 0x80000000+0x80000000 (matching sheng/aston) while retaining the full 16 GiB high banks in UEFI MemoryMapLib.c."]
 completion = ["All reserved memory carveouts match the target device DTB and no CrashDump or translation fault occurs during kernel boot."]
 limits = ["Reconciled statically against device dump; not yet executed under XNU on hardware."]
-next_action = ["Verify memory handoff and free-range map during Stage-1 UEFI / Stage-A XNU boot."]
-evidence = [{ kind = "source", reference = "docs/HARDWARE.md", result = "Silicon-verified CPH2551 memory map and carveouts reconciled against live DTB and uefiplat.cfg." }]
+next_action = ["Build on the remote Mac host (or retry when macos-26 runner capacity recovers) and verify memory handoff and free-range map during Stage-1 UEFI / Stage-A XNU boot."]
+evidence = [{ kind = "source", reference = "docs/HARDWARE.md", result = "Silicon-verified CPH2551 memory map and carveouts reconciled against live DTB and uefiplat.cfg." }, { kind = "source", reference = "dts/xueying.dts", result = "Single contiguous ADT DRAM handoff range (0x80000000+0x80000000) matches UniXNU devicetree.py and SM8550 reference boards." }]
 
 [[area]]
 id = "storage"
