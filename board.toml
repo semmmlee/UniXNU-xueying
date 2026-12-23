@@ -29,12 +29,13 @@ last_lba = 123812607
 lba_bytes = 4096
 
 [components]
-# Wave-2 bring-up set (all canonical IDs from UniXNU/components.toml).
+# Wave-3 bring-up set (all canonical IDs from UniXNU/components.toml).
 # Transitive dependencies tracked in porting.toml:
 #   ShengUfs -> VirtioMmioBlock, VerifiedRoot
 #   Adreno740 -> Sm8550Platform, AdrenoPM4, AdrenoFirmware, ArmSmmu4K
 #   NativeMetal -> Adreno740, AdrenoPM4
-# Deferred: Goodix GT9966 SPI touch (QcomGeniSpi + custom HID driver), QcomIris, NativeIOA2Audio.
+#   ShengHidInput -> ShengNovatekTouch (embedded stub; xueying compiles GoodixGt9966 instead)
+# Deferred: ADSP (pmic_glink / USB-C 5V OTG boost / dual battery), 3x TFA9873 audio, QcomIris.
 include = [
   "ArmDTPlatform",
   "ArmCpu",
@@ -46,6 +47,8 @@ include = [
   "AppleKeyStoreState",
   "SoftwareAES",
   "QcomDwc3",
+  "QcomGeniSpi",
+  "ShengHidInput",
   "Ath12kWifi",
   "QcaBluetooth",
   "Adreno740",
@@ -82,7 +85,8 @@ archives = [
 ]
 
 [kernel.embedded_components]
-# SoftwareAES is compiled against the 26C5035r fixtures inside build-gop-legacy-display-27.py.
+# SoftwareAES and ShengHidInput are compiled against the 26C5035r fixtures inside build-gop-legacy-display-27.py.
+ShengHidInput = "build-gop-legacy-display-27.py"
 SoftwareAES = "build-gop-legacy-display-27.py"
 
 [device_tree]
@@ -140,20 +144,19 @@ root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
 title = "macOS 27.3 (OnePlus Open)"
 panic_screen = true
-# Wave-2 macOS 27.3 boot arguments: GOP/GPU-accelerated desktop (Adreno 740 + NativeMetal),
-# 8-core EPSS CPUFreq governor, WCN7850 Wi-Fi 6E + Bluetooth, SoftwareAES, AKS, en0, USB 2.0 HS host.
-# No vc-text (avoids overwriting WindowServer) and no Xiaomi dpu-scanout.
+# Wave-3 macOS 27.3 boot arguments: GPU-accelerated desktop (Adreno 740 + NativeMetal, fb-gpu=1),
+# 8-core EPSS CPUFreq governor, Goodix GT9966 inner touch, PMK8550/PM8550 buttons,
+# WCN7850 Wi-Fi 6E (sheng-wifi=5 SMMU DMA window) + Bluetooth 5.3, SoftwareAES, AKS, en0, USB 2.0 HS.
+# disable-watchdogd=1 and offline-legacy-cpu-present=1 are already in BootWatchdogPolicy.c PE_builtin_boot_args.
+# No data-reset=1 (120 GiB Data store on sda15 is already initialized).
 kernel_args = [
   "-v",
   "serial=3",
   "debug=0x14e",
   "log=1",
   "sheng-log=1",
-  "log-gpu=1",
-  "log-display=1",
   "log-wifi=1",
-  "log-power=1",
-  "log-sys=1",
+  "log-input=1",
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
@@ -173,17 +176,23 @@ kernel_args = [
   "cpufreq=4",
   "gpu-power=9",
   "gpu-metal=1",
-  "fb-gpu=0",
+  "fb-gpu=1",
   "fb-bgra=1",
   "gpu-dcvs=1",
   "gpu-addon=1",
   "wifi=5",
+  "sheng-wifi=5",
   "bluetooth=1",
   "awdl=1",
+  "offline-hid-input=1",
+  "offline-hid-home=1",
+  "touch=4",
+  "touch-hid=1",
+  "touch-split=1",
+  "buttons=1",
   "timebase-hz=24000000",
   "vm_compression_limit=163840",
   "ci-mps=0",
-  "disable-watchdogd=1",
   "offline-mobile-graphics-load=1",
   "offline-mobile-graphics-client=1",
   "offline-legacy-register=1",
@@ -192,7 +201,6 @@ kernel_args = [
   "offline-legacy-pm=1",
   "offline-legacy-validate=1",
   "offline-legacy-transfer=1",
-  "offline-legacy-cpu-present=1",
   "offline-legacy-phase=4",
   "offline-key-events=1",
   "no-lc=1",

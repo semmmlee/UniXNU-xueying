@@ -43,6 +43,8 @@ def main():
                        'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
                        'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
                        'ShengPowerPolicy.cpp ShengPowerPolicy.h '
+                       'HidInputProbe.cpp ButtonProbe.cpp ShengSleep.h '
+                       'TouchBoard.h TouchProbe.cpp GoodixGt9966.c GoodixGt9966.h '
                        'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
                        'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
                        'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split()
@@ -58,8 +60,9 @@ def main():
                 'scripts/prepare-sheng-gpu-smmu.py', 'scripts/prepare-sheng-gmu-votes.py',
                 'scripts/build-ath12k-wifi.py', 'scripts/build-qca-bluetooth.py',
                 'scripts/build-wifi-userspace.py', 'scripts/build-bluetooth-userspace.py',
-                'scripts/sheng_wifi_bdf.py', 'scripts/stage-bluetooth-firmware.py'):
-        require((DEVICE / rel).is_file(), f'Missing Wave-2 input {rel}')
+                'scripts/sheng_wifi_bdf.py', 'scripts/stage-bluetooth-firmware.py',
+                'scripts/hid-device-26C5035r.json', 'scripts/build-xueying-source-drivers.py'):
+        require((DEVICE / rel).is_file(), f'Missing Wave-2/3 input {rel}')
     defconfig = (DEVICE / 'configs/xueying_macos_defconfig').read_text(encoding='utf-8')
     require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig, 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY must be y')
     cmdline = ' '.join(board['payload']['kernel_args'])

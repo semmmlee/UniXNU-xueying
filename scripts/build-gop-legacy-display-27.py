@@ -422,7 +422,9 @@ XUEYING_OPT bool native_dpu_retain_ubwc_companion(uint64_t, IOMemoryDescriptor *
 XUEYING_OPT bool native_dpu_ubwc_companion_matches(uint64_t, const IOMemoryDescriptor *, bool) {return false;}
 XUEYING_OPT void sheng_display_standby_notify(bool) {}
 XUEYING_OPT void sheng_display_standby_wait_awake(void) {}
-XUEYING_OPT volatile uint32_t native_hid_input_events[8];
+XUEYING_OPT volatile uint32_t native_keyboard_lid_closed;
+XUEYING_OPT volatile uint32_t native_legacy_panel_off;
+XUEYING_OPT volatile uint32_t sheng_system_sleeping;
 XUEYING_OPT volatile int32_t native_keyboard_hid_stats[6];
 XUEYING_OPT volatile int32_t native_battery_stats[16];
 XUEYING_OPT volatile int32_t native_charger_stats[16];
@@ -468,10 +470,69 @@ gop_late = gop / 'NativeGOPPresenter.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_NativeGOPPresenter.cpp',
      gop / 'NativeGOPPresenter.o', gop_late])
 
-# --- 3. Wave-2 board drivers (CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT) ---
+# --- 2b. HID Input, Goodix GT9966 Touch, and Physical Buttons (Wave 3) ---
+# Build NativeHidInput (pinned ShengHidInput component) + TouchProbe + ButtonProbe + GeniSpi + GoodixGt9966
+# against the public IOHIDFamily headers and bind IOHIDDevice against hid-device-26C5035r.json.
+DEVICE = Path(os.environ.get('UNIXNU_DEVICE') or (ROOT / 'kits/sheng').resolve().parent)
+print(run(['python3', ROOT / 'scripts/build-xueying-source-drivers.py', '--tree', ROOT, '--device', DEVICE], text=True), end='')
+SRC = ROOT / 'build/sheng-source-drivers'
+hid_abi = json.loads(Path(__file__).resolve().with_name(f'hid-device-{BUILD}.json').read_text())
+require(hid_abi['kernelcache_sha256'] == abi['kernelcache_sha256'], 'HID fixture of the same collection')
+hid_slots = [(int(t, 16), int(d, 16)) for t, d in hid_abi['slots']]
+hid_pure = {i for i, (t, _) in enumerate(hid_slots) if t == PURE_TARGET}
+hid_raw = (SRC / 'NativeHidInput.o').read_bytes()
+hid_found = object_symbols(hid_raw)
+hid_bindings = {n: int(v, 16) + slide for n, v in hid_abi['bindings'].items()}
+hid_by_diversity = {}
+for i, (_, d) in enumerate(hid_slots):
+    hid_by_diversity.setdefault(d, []).append(i)
+hid_vtables = [n for n, _, k in hid_found if n.startswith('__ZTV') and k != 1 and '9MetaClassE' not in n]
+hid_slot_of = {}
+for vt_name in hid_vtables:
+    for i, entry in enumerate(object_vtable(hid_raw, hid_found, vt_name, len(hid_slots))):
+        if entry and '11IOHIDDevice' in entry[0]:
+            require(hid_slot_of.setdefault(entry[0], i) == i, f'{entry[0]}: one slot in every owned vtable')
+for name in sorted({n for n, _, k in hid_found if k == 1 and '11IOHIDDevice' in n} - set(hid_bindings)):
+    if name in hid_slot_of:
+        slot = hid_slot_of[name]
+    else:
+        matches = hid_by_diversity.get(discriminator(name[1:]), [])
+        require(len(matches) == 1, f'{name}: one original IOHIDDevice slot with its discriminator')
+        slot = matches[0]
+    require(slot not in hid_pure, f'{name}: not an abstract original slot')
+    hid_bindings[name] = hid_slots[slot][0] + slide
+for vt_name in hid_vtables:
+    entries = object_vtable(hid_raw, hid_found, vt_name, len(hid_slots))
+    require(all(entries), f'{vt_name}: at least the {len(hid_slots)} IOHIDDevice entries')
+    for i, (name, word) in enumerate(entries):
+        require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == hid_slots[i][1],
+                f'{vt_name} slot {i} ({name}) signed with the original diversity {hid_slots[i][1]:#x}')
+        if '11IOHIDDevice' in name:
+            require(hid_bindings.get(name) == hid_slots[i][0] + slide, f'{vt_name} slot {i} ({name}) is the original entry')
+HID_DATA = {'__ZN11IOHIDDevice10gMetaClassE', '__ZTV11IOHIDDevice'}
+hid_text, hid_addresses = '.text\n.p2align 2\n', ''
+for name, va in sorted(hid_bindings.items()):
+    if name in HID_DATA:
+        hid_addresses += f'.globl {name}\n.set {name}, {va:#x}\n'
+    else:
+        hid_addresses += f'.globl {name}.original\n.set {name}.original, {va:#x}\n'
+        hid_text += f'.globl {name}\n{name}:\n bti c\n b {name}.original\n'
+(OUT / 'hid-bindings.S').write_text(hid_text)
+(OUT / 'hid-addresses.S').write_text(hid_addresses)
+for stem in ('hid-bindings', 'hid-addresses'):
+    run(['xcrun', 'clang', '-target', TRIPLE, '-isysroot', sdk, '-c', OUT / (stem + '.S'), '-o', OUT / (stem + '.o')])
+hid_late = OUT / 'NativeHidInput.late.o'
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_NativeHidInput.cpp',
+     SRC / 'NativeHidInput.o', hid_late])
+compile_cpp(KITS / 'HidInputProbe.cpp', OUT / 'HidInputProbe.o')
+input_objects = [hid_late, OUT / 'hid-bindings.o', OUT / 'hid-addresses.o', OUT / 'HidInputProbe.o'] + \
+    [SRC / (stem + '.o') for stem in ('TouchProbe', 'ButtonProbe', 'GeniSpi', 'GoodixGt9966')]
+print(f'HID: {len(hid_bindings)} original IOHIDDevice bindings, vtables {hid_vtables} match the original diversities')
+
+# --- 3. Wave-2/3 board drivers (CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT) ---
 board_dir = OUT / 'board'
 board_dir.mkdir(exist_ok=True)
-board_objects = []
+board_objects = list(input_objects)
 
 WIFI = Path(os.environ.get('ATH12K_WIFI_DIR') or ROOT / 'drivers/Ath12kWifi')
 require((WIFI / 'include/nw_abi.h').exists(), 'Ath12kWifi module directory (drivers/Ath12kWifi)')
@@ -837,6 +898,10 @@ sources = [
     KITS / 'ShengEthernet.cpp',
     ROOT / 'drivers/SoftwareAES/NativeAES.cpp', ROOT / 'drivers/SoftwareAES/OriginalAESABI.h',
     KITS / 'SoftwareAesProbe.cpp', KITS / 'FairPlayIdentity.cpp', KITS / 'FairPlayIdentity.h',
+    KITS / 'HidInputProbe.cpp', KITS / 'ButtonProbe.cpp', KITS / 'ShengSleep.h',
+    KITS / 'TouchBoard.h', KITS / 'TouchProbe.cpp', KITS / 'GoodixGt9966.c', KITS / 'GoodixGt9966.h',
+    ROOT / 'scripts/build-xueying-source-drivers.py',
+    ROOT / f'scripts/hid-device-{BUILD}.json',
     ROOT / f'scripts/legacy-display-{BUILD}.json',
     ROOT / f'scripts/software-aes-{BUILD}.json',
     ROOT / f'scripts/net-ether-{BUILD}.json',
@@ -857,4 +922,4 @@ sources = [
     original_bindings='fixed-collection-addresses',
     original_instructions_modified=False,
 ), indent=2) + '\n')
-print(f'Built Wave-2 display + CPUFreq + GPU + Wi-Fi + BT + AES + en0 + USB archive: {len(owned)} owned, {len(native)} native, {len(bindings)} bindings')
+print(f'Built Wave-3 display + HID/GT9966/buttons + CPUFreq + GPU + Wi-Fi + BT + AES + en0 + USB archive: {len(owned)} owned, {len(native)} native, {len(bindings)} bindings')

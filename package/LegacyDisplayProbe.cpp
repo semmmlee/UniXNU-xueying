@@ -527,6 +527,9 @@ void native_legacy_display_probe(void) {
 }
 void native_legacy_display_late_probe(void);
 extern "C" void native_keystore_probe(void);
+extern "C" void native_hid_input_probe(void);
+extern "C" void native_touch_probe(void);
+extern "C" void sheng_buttons_probe(void);
 extern "C" void sheng_power_policy_probe(void);
 extern "C" void sheng_cpufreq_probe(void);
 extern "C" void sheng_thermal_probe(void);
@@ -628,12 +631,15 @@ void native_legacy_display_late_probe(void) {
     sheng_board_clock_probe();
     sheng_gpu_pool_probe();
     sheng_gpu_power_probe();
+    native_touch_probe();
     sheng_wifi_probe();
     sheng_bluetooth_probe();
     sheng_usb_probe();
+    sheng_buttons_probe();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     sheng_ethernet_probe();
 #endif
+    native_hid_input_probe();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");
     // The IOSurface root service: iOS and iPadOS name it IOCoreSurfaceRoot; macOS leaves it unnamed, so its name is its class,
