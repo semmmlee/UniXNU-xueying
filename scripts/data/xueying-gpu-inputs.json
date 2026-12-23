@@ -1,0 +1,12 @@
+{
+  "comment": "OnePlus Open (CPH2551 / xueying) TrustZone-signed Adreno 740 ZAP shader metadata. The binary stays outside Git under .cache/firmware/xueying-gpu or XUEYING_GPU_ZAP.",
+  "firmware": {
+    "files": {
+      "qcom/sm8550/xueying/a740_zap.mbn": {
+        "bytes": 12088,
+        "sha256": "e9c73115e90815938472939159ab73b04f6c1467c50cfedac2ec4f3064d8fd78",
+        "source": "CPH2551_16.0.5.1301(EX01) /vendor/firmware/a740_zap.mbn"
+      }
+    }
+  }
+}

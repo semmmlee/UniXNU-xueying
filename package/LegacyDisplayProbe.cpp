@@ -527,6 +527,14 @@ void native_legacy_display_probe(void) {
 }
 void native_legacy_display_late_probe(void);
 extern "C" void native_keystore_probe(void);
+extern "C" void sheng_cpufreq_probe(void);
+extern "C" void sheng_thermal_probe(void);
+extern "C" void sheng_thermal_level_probe(void);
+extern "C" void sheng_board_clock_probe(void);
+extern "C" void sheng_gpu_pool_probe(void);
+extern "C" void sheng_gpu_power_probe(void);
+extern "C" void sheng_wifi_probe(void);
+extern "C" void sheng_bluetooth_probe(void);
 extern "C" void sheng_usb_probe(void);
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 extern "C" void sheng_ethernet_probe(void);
@@ -612,6 +620,14 @@ void native_legacy_display_late_probe(void) {
     sheng_software_aes_probe();
 #endif
     native_keystore_probe();
+    sheng_cpufreq_probe();
+    sheng_thermal_probe();
+    sheng_thermal_level_probe();
+    sheng_board_clock_probe();
+    sheng_gpu_pool_probe();
+    sheng_gpu_power_probe();
+    sheng_wifi_probe();
+    sheng_bluetooth_probe();
     sheng_usb_probe();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     sheng_ethernet_probe();

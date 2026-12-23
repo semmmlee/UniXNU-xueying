@@ -41,13 +41,23 @@ def main():
                    'SourceStorage.cpp SourceRootPolicies.cpp SourceRootBinding.cpp BootLatencyTrace.c '
                    'LegacyDisplayProbe.cpp KeyStoreProbe.cpp SoftwareAesProbe.cpp '
                    'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
-                   'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h').split():
+                   'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
+                   'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
+                   'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
+                   'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split():
         require((DEVICE / 'package' / source).is_file(), f'Missing package input {source}')
     for rel in ('drivers/QcomDwc3/QcomDwc3.cpp', 'drivers/QcomDwc3/QcomEusb2Phy.h',
                 'scripts/legacy-display-26C5035r.json', 'scripts/software-aes-26C5035r.json',
                 'scripts/net-ether-26C5035r.json', 'scripts/usb-xdci-26C5035r.json',
-                'scripts/usb-xhci-26C5035r.json'):
-        require((DEVICE / rel).is_file(), f'Missing Wave-1 input {rel}')
+                'scripts/usb-xhci-26C5035r.json',
+                'scripts/data/xueying-gpu-inputs.json',
+                'firmware/wcn7850/manifest.json', 'firmware/bluetooth/manifest.json',
+                'scripts/fetch-sheng-dts.py', 'scripts/prepare-sheng-gmu.py',
+                'scripts/prepare-sheng-gpu-smmu.py', 'scripts/prepare-sheng-gmu-votes.py',
+                'scripts/build-ath12k-wifi.py', 'scripts/build-qca-bluetooth.py',
+                'scripts/build-wifi-userspace.py', 'scripts/build-bluetooth-userspace.py',
+                'scripts/sheng_wifi_bdf.py', 'scripts/stage-bluetooth-firmware.py'):
+        require((DEVICE / rel).is_file(), f'Missing Wave-2 input {rel}')
     defconfig = (DEVICE / 'configs/xueying_macos_defconfig').read_text(encoding='utf-8')
     require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig, 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY must be y')
     cmdline = ' '.join(board['payload']['kernel_args'])
@@ -70,8 +80,10 @@ def main():
         script = entry['build'][0] if kind == 'component' else entry.split()[0]
         require(any((base / 'scripts' / script).is_file() for base in (DEVICE, core)),
                 f'Missing archive recipe {script}')
-    require(steps.index('Adreno740') < steps.index('build-adreno740-kits.py') <
-            steps.index('build-adreno740-accelerator.py'), 'Adreno archive order is invalid')
+    require(steps.index('fetch-sheng-dts.py') < steps.index('prepare-sheng-gmu.py') <
+            steps.index('build-adreno740-kits.py') < steps.index('build-adreno740-accelerator.py'),
+            'Adreno/GMU archive order is invalid')
+    require(steps.index('Adreno740') < steps.index('build-adreno740-kits.py'), 'Adreno740 must precede kits')
     require('build-gop-legacy-display-27.py' in steps, 'Missing build-gop-legacy-display-27.py step')
     anchors, sizes = set(), []
     for window in profile['userdata']['windows']:
@@ -84,7 +96,7 @@ def main():
     require(len(anchors) == 1 and len(sizes) == 3, 'Expected three windows with one owner')
     layout = runpy.run_path(str(DEVICE / 'scripts/build-root-storage.py'))['check_layout']
     total = layout(board, sizes, board['payload']['runtime']['data_gib'])
-    print(f'PASS: {len(steps)} archive steps, 24 package sources, cmdline {len(cmdline)}B, 3 policies, root bytes {total}')
+    print(f'PASS: {len(steps)} archive steps, 38 package sources, cmdline {len(cmdline)}B, 3 policies, root bytes {total}')
 
 
 if __name__ == '__main__':

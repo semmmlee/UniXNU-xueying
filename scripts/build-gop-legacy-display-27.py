@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause-Patent
-"""Bind Wave-1 owned drivers for OnePlus Open (xueying) on macOS 27.3 (26C5035r).
+"""Bind Wave-2 owned drivers for OnePlus Open (xueying) on macOS 27.3 (26C5035r).
 
 Builds and archives into build/native-legacy-display/libNativeLegacyDisplay.late.a:
-  - NativeLegacyDisplay + NativeGOPPresenter (GopFramebuffer, GOP CPU-present desktop)
+  - NativeLegacyDisplay + NativeGOPPresenter (GopFramebuffer, GOP/GPU hand-off desktop)
   - NativeKeyStoreEvents (AppleKeyStoreState)
   - NativeAES + FairPlayIdentity (SoftwareAES, unblocks AppleImage4 expert lock)
   - ShengEthernet (en0 IOEthernetController, unblocks clocksyncd/WindowServer)
+  - CpuFreqProbe + ThermalProbe + ThermalLevel + BoardClock (SM8550 8-core EPSS scaling)
+  - GpuMemoryPool + GpuPowerProbe (Adreno 740 GMU/SQE/ZAP/NativeMetal bring-up)
+  - WifiProbe + WifiNet + WifiAwdl + Ath12kWifi (WCN7850 Wi-Fi 6E)
+  - BluetoothProbe + QcaBluetooth (WCN7850 Bluetooth 5.3 + Sm8550Gcc.c)
   - QcomDwc3 (OnePlus Open safe USB 2.0 HS host/device controller + UsbProbe)
-  - Sm8550Gcc.c + QcomRpmh.c (SM8550 GCC lock and RPMh helpers for QcomDwc3)
 
 Intentionally excludes Xiaomi-specific DPU scanout, panel power, CS35L43 audio,
-Nanosic keyboard, Novatek touch, FPC1020 fingerprint, camera, Iris, Wi-Fi, and BT.
+Nanosic keyboard, Novatek touch, FPC1020 fingerprint, camera, and Iris.
 """
 import argparse
 import hashlib
@@ -310,7 +313,6 @@ llvm = Path(run(['brew', '--prefix', 'llvm'], text=True).strip()) / 'bin'
 late = OUT / 'NativeLegacyDisplay.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_NativeLegacyDisplay.cpp', obj, late])
 
-# Compiler helpers using XNU's own compile commands.
 r = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text().strip().rstrip(','))
 
 
@@ -409,9 +411,8 @@ void boot_progress_cancel_scanout(void) {}
 void boot_progress_stage(const char *) {}
 int boot_progress_pulse_anchor(uintptr_t,uint64_t,unsigned,unsigned,unsigned) {return 0;}
 // Static XNU cannot leave weak_import symbols unresolved. Weak fallbacks for optional
-// providers (DPU scanout, standby, GPU wait, Wi-Fi AWDL) not linked in Wave 1.
+// providers not linked in Wave 2; strong definitions in XNU/drivers automatically win.
 #define XUEYING_OPT __attribute__((weak, visibility("hidden")))
-XUEYING_OPT void sheng_gpu_note_display_wait(void) {}
 XUEYING_OPT int sheng_dpu_vblank_register(void (*)(void *), void *) {return -1;}
 XUEYING_OPT void sheng_dpu_vblank_arm(bool) {}
 XUEYING_OPT uint64_t sheng_dpu_vblank_last_abs(void) {return 0;}
@@ -421,7 +422,31 @@ XUEYING_OPT bool native_dpu_retain_ubwc_companion(uint64_t, IOMemoryDescriptor *
 XUEYING_OPT bool native_dpu_ubwc_companion_matches(uint64_t, const IOMemoryDescriptor *, bool) {return false;}
 XUEYING_OPT void sheng_display_standby_notify(bool) {}
 XUEYING_OPT void sheng_display_standby_wait_awake(void) {}
-XUEYING_OPT void sheng_wifi_awdl_radio_power(int) {}
+XUEYING_OPT volatile uint32_t native_hid_input_events[8];
+XUEYING_OPT volatile int32_t native_keyboard_hid_stats[6];
+XUEYING_OPT volatile int32_t native_battery_stats[16];
+XUEYING_OPT volatile int32_t native_charger_stats[16];
+XUEYING_OPT volatile uint32_t sheng_sched_low_power;
+XUEYING_OPT int sheng_edge_prime_cpu;
+XUEYING_OPT uint32_t sheng_sched_cpu_running_role(int) {return 0;}
+XUEYING_OPT void sched_perfcontrol_update_recommended_cores(uint32_t) {}
+XUEYING_OPT void armcpu_psci_set_parked_mask(uint32_t) {}
+XUEYING_OPT int armcpu_spi_park_to_boot(int) {return 0;}
+XUEYING_OPT volatile uint32_t armcpu_cpu_init_completed;
+XUEYING_OPT uint32_t ml_outside_memory_pages;
+XUEYING_OPT void armdt_platform_clock_register(int (*)(uint64_t *), void (*)(uint64_t)) {}
+XUEYING_OPT int nw_wifi_m3_request(int) {return 0;}
+XUEYING_OPT int nw_wifi_m3_state(void) {return 0;}
+XUEYING_OPT bool native_adreno_preempt_stats(uint32_t *) {return false;}
+XUEYING_OPT uint32_t native_adreno_submit_count(void) {return 0;}
+XUEYING_OPT volatile uint32_t native_adreno_method_stats[22][4];
+XUEYING_OPT volatile uint32_t native_ufs_extra_stream;
+XUEYING_OPT uint8_t *native_ufs_extra_va;
+XUEYING_OPT volatile uint32_t native_ufs_extra_uncached;
+XUEYING_OPT int native_ufs_extra_fault(uint32_t *) {return -1;}
+XUEYING_OPT volatile uint32_t native_ufs_extra_atos[8];
+XUEYING_OPT volatile uint32_t native_ufs_extra_iova;
+XUEYING_OPT volatile uint32_t native_ufs_extra_bytes;
 #undef XUEYING_OPT
 }
 ''')
@@ -442,27 +467,51 @@ gop_late = gop / 'NativeGOPPresenter.late.o'
 run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--globalize-symbol=__GLOBAL__sub_I_NativeGOPPresenter.cpp',
      gop / 'NativeGOPPresenter.o', gop_late])
 
-# --- 3. SM8550 platform helpers for QcomDwc3 ---
+# --- 3. Wave-2 board drivers (CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT) ---
 board_dir = OUT / 'board'
 board_dir.mkdir(exist_ok=True)
 board_objects = []
 
-compile_c(KITS / 'QcomRpmh.c', board_dir / 'QcomRpmh.o')
-board_objects.append(board_dir / 'QcomRpmh.o')
-
+WIFI = Path(os.environ.get('ATH12K_WIFI_DIR') or ROOT / 'drivers/Ath12kWifi')
+require((WIFI / 'include/nw_abi.h').exists(), 'Ath12kWifi module directory (drivers/Ath12kWifi)')
+BLUETOOTH = Path(os.environ.get('QCA_BLUETOOTH_DIR') or ROOT / 'drivers/QcaBluetooth')
+require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory (drivers/QcaBluetooth)')
 soc = ROOT / 'kits/Sm8550Platform'
-diag_cmd_path = ROOT / 'build/sheng-source-storage/BootDiagExport.command.json'
-bsd_recipe = json.loads((ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/kern_exec.o.json').read_text().strip().rstrip(','))
-gcc_src = soc / 'Sm8550Gcc.c'
-gcc_obj = board_dir / 'Sm8550Gcc.o'
-gcc_cmd = json.loads(diag_cmd_path.read_text())
-gcc_cmd[gcc_cmd.index('-xc') + 1] = str(gcc_src)
-gcc_cmd[gcc_cmd.index('-o') + 1] = str(gcc_obj)
-if '-MF' in gcc_cmd:
-    gcc_cmd[gcc_cmd.index('-MF') + 1] = str(gcc_obj.with_suffix('.d'))
-gcc_cmd += ['-I', str(soc)]
-run(gcc_cmd, cwd=bsd_recipe['directory'])
-board_objects.append(gcc_obj)
+
+for stem, extra in [
+    ('CpuFreqProbe', ()),
+    ('ThermalProbe', ()),
+    ('BoardClock', ()),
+    ('GpuMemoryPool', ()),
+    ('WifiProbe', ('-I', str(WIFI / 'include'))),
+    ('WifiAwdl', ('-I', str(WIFI / 'include'))),
+    ('BluetoothProbe', ('-I', str(BLUETOOTH / 'include'), '-I', str(soc))),
+    ('GpuPowerProbe', tuple(x for d in ('drivers/Adreno740', 'kits/ArmSmmu4K', 'kits/AdrenoFirmware', 'kits/AdrenoPM4', 'kits/Sm8550Platform')
+                            for x in ('-I', str(ROOT / d)))),
+]:
+    compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
+    board_objects.append(board_dir / (stem + '.o'))
+
+for stem, extra in [
+    ('WifiNet', ('-I', str(WIFI / 'include'))),
+    ('ThermalLevel', ()),
+]:
+    compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
+    run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol=__GLOBAL__sub_I_{stem}.cpp',
+         board_dir / (stem + '.o'), board_dir / (stem + '.late.o')])
+    board_objects.append(board_dir / (stem + '.late.o'))
+
+for stem in ('QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot'):
+    compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
+    board_objects.append(board_dir / (stem + '.o'))
+
+board_objects += [Path(line.split(' ', 1)[1]) for line in run(
+    ['python3', ROOT / 'scripts/build-ath12k-wifi.py', WIFI, board_dir / 'ath12k-wifi'], text=True).splitlines()
+    if line.startswith('OBJ ')]
+# build-qca-bluetooth.py compiles kits/Sm8550Platform/Sm8550Gcc.c as well (do not compile it separately).
+board_objects += [Path(line.split(' ', 1)[1]) for line in run(
+    ['python3', ROOT / 'scripts/build-qca-bluetooth.py', BLUETOOTH, board_dir / 'qca-bluetooth', '--tree', ROOT],
+    text=True).splitlines() if line.startswith('OBJ ')]
 
 # --- 4. USB (OnePlus Open safe QcomDwc3 + UsbProbe) ---
 USB = ROOT / 'drivers/QcomDwc3'
@@ -614,7 +663,7 @@ run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', '--global
 board_objects += [usb_late, USB_OUT / 'usb-bindings.o', USB_OUT / 'usb-addresses.o', USB_OUT / 'UsbProbe.o']
 print(f'USB: {len(usb_bindings)} original bindings, {usb_vt} and {xhci_vt} match the original diversities')
 
-# --- 5. ShengEthernet (en0 for clocksyncd / WindowServer) ---
+# --- 5. ShengEthernet (en0 for clocksyncd / WindowServer / Wi-Fi) ---
 ETH_OUT = board_dir / 'ethernet'
 ETH_OUT.mkdir(parents=True, exist_ok=True)
 eth_abi = json.loads(Path(__file__).resolve().with_name(f'net-ether-{BUILD}.json').read_text())
@@ -764,11 +813,25 @@ sources = [
     KITS / 'AksDiagExport.h',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreIdentityFile.h',
+    KITS / 'CpuFreqProbe.cpp', KITS / 'CpuFreqSnapshot.h',
+    KITS / 'ThermalProbe.cpp', KITS / 'ThermalProbe.h', KITS / 'ThermalPolicy.h',
+    KITS / 'ThermalLevel.cpp', KITS / 'ThermalLevel.h',
+    KITS / 'BoardClock.cpp', KITS / 'BoardClock.h',
+    KITS / 'GpuMemoryPool.cpp', KITS / 'GpuPowerProbe.cpp',
+    KITS / 'GpuDcvsPolicy.h', KITS / 'GpuIfpc.h', KITS / 'GpuLlcc.h', KITS / 'GpuPowerBoard.h',
+    KITS / 'WifiProbe.cpp', KITS / 'WifiNet.cpp', KITS / 'WifiAwdl.cpp',
+    KITS / 'WifiAwdl.h', KITS / 'WifiAwdlCore.h', KITS / 'WifiPcieTables.h', KITS / 'WifiAwdlIoucRing.h',
+    KITS / 'BluetoothProbe.cpp', KITS / 'BluetoothHciTrace.h', KITS / 'WcnPower.h',
     KITS / 'QcomRpmh.c', KITS / 'QcomRpmh.h', KITS / 'AppsSmmuLock.h',
+    KITS / 'ShengScm.c', KITS / 'ShengScm.h',
+    KITS / 'QcomMdt.c', KITS / 'QcomMdt.h',
+    KITS / 'FatVolume.c', KITS / 'FatVolume.h',
+    KITS / 'MhiBoot.c', KITS / 'MhiBoot.h',
+    KITS / 'SmmuBypass.h',
     soc / 'Sm8550Gcc.c',
     USB / 'QcomDwc3.cpp', USB / 'QcomEusb2Phy.h', USB / 'QcomUcsi.h',
     KITS / 'UsbProbe.cpp',
-    KITS / 'ShengEthernet.cpp', KITS / 'WifiAwdlIoucRing.h',
+    KITS / 'ShengEthernet.cpp',
     ROOT / 'drivers/SoftwareAES/NativeAES.cpp', ROOT / 'drivers/SoftwareAES/OriginalAESABI.h',
     KITS / 'SoftwareAesProbe.cpp', KITS / 'FairPlayIdentity.cpp', KITS / 'FairPlayIdentity.h',
     ROOT / f'scripts/legacy-display-{BUILD}.json',
@@ -779,7 +842,7 @@ sources = [
 ]
 (OUT / 'build-report.json').write_text(json.dumps(dict(
     page_size=PAGE_SIZE,
-    source_sha256={str(p.relative_to(ROOT)): sha(p) for p in sources},
+    source_sha256={str(p.relative_to(ROOT)): sha(p) for p in sources if p.is_file() and p.is_relative_to(ROOT)},
     generated_abi_sha256=sha(OUT / 'OriginalLegacyFramebufferABI.h'),
     kernelcache_sha256=abi['kernelcache_sha256'],
     compiled_object_sha256=sha(obj),
@@ -791,4 +854,4 @@ sources = [
     original_bindings='fixed-collection-addresses',
     original_instructions_modified=False,
 ), indent=2) + '\n')
-print(f'Built Wave-1 Legacy display + AKS + AES + Ethernet + USB archive: {len(owned)} owned, {len(native)} native, {len(bindings)} bindings')
+print(f'Built Wave-2 display + CPUFreq + GPU + Wi-Fi + BT + AES + en0 + USB archive: {len(owned)} owned, {len(native)} native, {len(bindings)} bindings')
