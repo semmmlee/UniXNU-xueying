@@ -3,6 +3,7 @@
 // Leave firmware loading, GPIO muxing and timing with the boot firmware.
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
 #include <libkern/OSKextLib.h>
 #include <kern/thread.h>
