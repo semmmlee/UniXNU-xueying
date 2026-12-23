@@ -110,14 +110,10 @@ BUILDID_STRING = "xueying-bringup"
 [bootimg]
 # Conservative ceiling matching both stock boot slots (192 MiB).
 max_image_bytes = 201326592
-# Supply the device's own extracted firmware DTB via `--dtb /path/to/xueying.dtb` or unixnu.local.toml.
-# Preserve ABL's continuous splash framebuffer region (0xB8000000, size 0x02B00000).
-dtb_node = [
-  { path = "/reserved-memory/splash_region", props = [
-    { name = "label", type = "s", value = "cont_splash_region" },
-    { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] },
-  ] },
-]
+# Supply the device's own extracted firmware DTB via UNIXNU_DTB (or dts/xueying-abl.dts in CI).
+# Both the real CPH2551 live DTB and dts/xueying-abl.dts already define /reserved-memory/splash_region
+# (label = "cont_splash_region", reg = 0xB8000000 + 0x02B00000), so omit dtb_node to avoid
+# upstream bootimg.py's `fdtput -c` failing with FDT_ERR_EXISTS.
 
 [bootimg.image]
 header_version = 4
