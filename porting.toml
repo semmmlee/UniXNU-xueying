@@ -94,7 +94,7 @@ evidence = [{ kind = "source", reference = "scripts/build-gop-legacy-display-27.
 id = "input"
 status = "implemented"
 components = ["QcomGeniSpi", "ShengHidInput", "ShengNovatekTouch"]
-paths = ["drivers/*Hid*", "drivers/*Touch*", "package/*Touch*", "package/*Button*", "package/GoodixGt9966.*", "package/ShengSleep.h", "scripts/*touch*", "scripts/*hid*", "scripts/build-xueying-source-drivers.py"]
+paths = ["drivers/*Hid*", "drivers/*Touch*", "package/*Touch*", "package/*Button*", "package/HidInputProbe.cpp", "package/GoodixGt9966.*", "package/ShengSleep.h", "scripts/*touch*", "scripts/*hid*", "scripts/build-xueying-source-drivers.py"]
 inputs = ["Inner touchscreen: Goodix GT9966 over SPI (QUP1 SE4 spi@a90000, GPIO 44..47, ldob4 1800 mV, AVDD GPIO 10, RESET GPIO 24, IRQ GPIO 25, 22680x24400 panel coords, max 12 MHz). Physical buttons: PMK8550 PON (bit 7 Power, bit 6 RESIN VolUp) and PM8550 GPIO 6 (bit 0 active-low VolDown)."]
 configuration = ["board.toml [components] includes QcomGeniSpi and ShengHidInput (embedded in build-gop-legacy-display-27.py); kernel_args enable offline-hid-input=1, offline-hid-home=1, touch=4, touch-hid=1, touch-split=1, buttons=1, log-input=1.", "scripts/build-xueying-source-drivers.py compiles pinned NativeHidInput.cpp and GeniSpi.c with local GoodixGt9966.c, TouchProbe.cpp, and ButtonProbe.cpp without ShengNovatekTouch."]
 procedure = ["Build Wave-3 on the M4 Mac to compile and PAC-audit NativeHidInput against scripts/hid-device-26C5035r.json.", "Test unfolded inner touchscreen response (adjust touch-flip=N if axes need rotation/mirroring) and Power/VolUp/VolDown buttons on macOS 27.3."]
