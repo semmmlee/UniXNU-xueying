@@ -260,7 +260,8 @@ void trackStrokes(unsigned count, const int *ids, const int *xs, const int *ys) 
 
 static void (*gTouchSink)(void *);
 static void *gTouchSinkContext;
-unsigned gFlip;
+// Default 5 (swap XY then flip X -> (32767 - y, x)): rotates 22680x24400 GT9966 panel 90 deg CW onto 2440x2268 landscape.
+unsigned gFlip = 5u;
 
 void publish(const struct gt9966_frame &frame) {
     int ids[TOUCH_SLOTS], xs[TOUCH_SLOTS], ys[TOUCH_SLOTS];
@@ -601,17 +602,27 @@ static void touchThread(void *, wait_result_t) {
         bool loggedFirst = false;
         for (;;) {
             native_touch_loop_step = 1;
-            if (irqArmed && !down) {
-                assert_wait_timeout((event_t)&gTouchIrqEvents, THREAD_UNINT, 100, kMillisecondScale);
-                if (gTouchIrqEvents != seen) clear_wait(current_thread(), THREAD_AWAKENED);
+            bool wokeByIrq = false;
+            if (irqArmed) {
+                assert_wait_timeout((event_t)&gTouchIrqEvents, THREAD_UNINT, down ? 16 : 100, kMillisecondScale);
+                const uint32_t cur = __atomic_load_n(&gTouchIrqEvents, __ATOMIC_ACQUIRE);
+                if (cur != seen) clear_wait(current_thread(), THREAD_AWAKENED);
                 else thread_block(THREAD_CONTINUE_NULL);
+                const uint32_t after = __atomic_load_n(&gTouchIrqEvents, __ATOMIC_ACQUIRE);
+                wokeByIrq = (after != seen);
+                seen = after;
             } else {
                 IOSleep(8);
             }
             native_touch_cost[0] = native_touch_cost[0] + 1;
-            seen = gTouchIrqEvents;
-            for (unsigned n = 0; n < 32; ++n) {
-                if (!pollOnly && (rd32(s->tlmmIrq.va, 4) & 1)) break;
+            if (irqArmed && !wokeByIrq && !down && !pollOnly && (rd32(s->tlmmIrq.va, 4) & 1)) continue;
+            for (unsigned n = 0; n < 8; ++n) {
+                if (n > 0) {
+                    const uint32_t nowIrq = __atomic_load_n(&gTouchIrqEvents, __ATOMIC_ACQUIRE);
+                    const bool irqPending = (nowIrq != seen);
+                    if (irqPending) seen = nowIrq;
+                    if (!irqPending && (rd32(s->tlmmIrq.va, 4) & 1)) break;
+                }
                 native_touch_loop_step = 2;
                 struct gt9966_frame frame;
                 const int rc = gt9966_poll(&s->tc, &frame);

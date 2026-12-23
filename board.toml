@@ -144,10 +144,9 @@ root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
 title = "macOS 27.3 (OnePlus Open)"
 panic_screen = true
-# Wave-3 macOS 27.3 boot arguments: GPU-accelerated desktop (Adreno 740 + NativeMetal, fb-gpu=1),
-# 8-core EPSS CPUFreq governor, Goodix GT9966 inner touch, PMK8550/PM8550 buttons,
-# WCN7850 Wi-Fi 6E (sheng-wifi=5 SMMU DMA window) + Bluetooth 5.3, SoftwareAES, AKS, en0, USB 2.0 HS.
-# disable-watchdogd=1 and offline-legacy-cpu-present=1 are already in BootWatchdogPolicy.c PE_builtin_boot_args.
+# Wave-3.1 macOS 27.3 boot arguments: zero-copy DPU direct scanout (dpu-scanout=2, sheng-dpu-scanout=2,
+# fb-half=2, ca-triple-buffer=1), 8-core EPSS CPUFreq governor, Goodix GT9966 inner touch (falling-edge IRQ +
+# 90 deg CW default), PMK8550/PM8550 buttons, WCN7850 Wi-Fi 6E (sheng-wifi=5, 19 APs verified) + Bluetooth 5.3.
 # No data-reset=1 (120 GiB Data store on sda15 is already initialized).
 kernel_args = [
   "-v",
@@ -155,6 +154,7 @@ kernel_args = [
   "debug=0x14e",
   "log=1",
   "sheng-log=1",
+  "log-display=1",
   "log-wifi=1",
   "log-input=1",
   "kt_fixed_zones=120",
@@ -176,7 +176,10 @@ kernel_args = [
   "cpufreq=4",
   "gpu-power=9",
   "gpu-metal=1",
-  "fb-gpu=1",
+  "dpu-scanout=2",
+  "sheng-dpu-scanout=2",
+  "fb-half=2",
+  "ca-triple-buffer=1",
   "fb-bgra=1",
   "gpu-dcvs=1",
   "gpu-addon=1",
@@ -206,7 +209,6 @@ kernel_args = [
   "no-lc=1",
   "vsync=60",
   "vsync-fixed=1",
-  "gop-hw-vblank=0",
   "ethernet=1",
   "usb=1",
   "usb-host=5",
