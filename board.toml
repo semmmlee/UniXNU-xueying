@@ -148,6 +148,7 @@ kernel_args = [
   "serial=3",
   "debug=0x14e",
   "log=1",
+  "sheng-log=1",
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
