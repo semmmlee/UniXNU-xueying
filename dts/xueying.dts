@@ -31,13 +31,12 @@
         status = "okay";
     };
 
-    // Initial handoff DRAM window plus verified 16 GiB high-bank extents (CPH2551 live DTB).
-    // DarwinBoot expands/manages owned memory from the UEFI memory map.
+    // Handoff window for UniXNU ADT generation (devicetree.py requires one contiguous DRAM range).
+    // Full 16 GiB RAM (including high banks 0x880000000+0x35700000 and 0x8C0000000+0x340000000)
+    // is declared in UEFI MemoryMapLib.c and managed dynamically by DarwinBoot (owned_memory_size).
     memory@80000000 {
         device_type = "memory";
-        reg = <0 0x80000000 0 0x80000000
-               0x8 0x80000000 0 0x35700000
-               0x8 0xc0000000 0x3 0x40000000>;
+        reg = <0 0x80000000 0 0x80000000>;
     };
 
     reserved-memory {
