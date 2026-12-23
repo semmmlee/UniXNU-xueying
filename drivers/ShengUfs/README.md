@@ -26,3 +26,10 @@ tables travel in `kernel.macho.vroot`; only the owner public anchor is linked
 into the kernel. This implementation has not been built or run since the
 request to stop testing. Class size equality alone does not establish virtual
 interface compatibility. The previous iOS 17 qualification does not apply.
+
+## OnePlus Open Wave 4
+
+The xueying display table reserves eight 32 MiB slots at IOVA 0x10000000.
+Inner scanout retains slots 0 to 3. External scanout uses slots 4 to 6 and
+slot 7 for scratch. The 128 L3 tables fit the same L2 table (indices 128 to
+255). The allocation grows by 256 KiB. No storage geometry changes.

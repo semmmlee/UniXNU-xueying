@@ -541,6 +541,9 @@ require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory (
 soc = ROOT / 'kits/Sm8550Platform'
 
 for stem, extra in [
+    ('AdspProbe', ()),
+    ('Wave4', ()),
+    ('ShengDp', ('-Oz',)),
     ('ShengPowerPolicy', ()),
     ('CpuFreqProbe', ()),
     ('ThermalProbe', ()),
@@ -557,6 +560,7 @@ for stem, extra in [
 
 for stem, extra in [
     ('WifiNet', ('-I', str(WIFI / 'include'))),
+    ('Wave4Battery', ()),
     ('ThermalLevel', ()),
 ]:
     compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
@@ -564,7 +568,9 @@ for stem, extra in [
          board_dir / (stem + '.o'), board_dir / (stem + '.late.o')])
     board_objects.append(board_dir / (stem + '.late.o'))
 
-for stem in ('QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot'):
+compile_c(KITS / 'AdspFirmware.c', board_dir / 'AdspFirmware.o', 'bsd/DEVELOPMENT/kern_exec.o.json')
+board_objects.append(board_dir / 'AdspFirmware.o')
+for stem in ('GeniI2c', 'QcomSmem', 'QcomSmp2p', 'QcomQmp', 'QcomGlink', 'QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot'):
     compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
     board_objects.append(board_dir / (stem + '.o'))
 
@@ -854,6 +860,40 @@ board_objects += [aes_late, AES_OUT / 'aes-bindings.o', AES_OUT / 'aes-addresses
 print(f'AES: {len(aes_used)} original bindings, {aes_vt} matches the original {len(aes_slots)} diversities')
 
 # --- 7. Archive and build-report.json ---
+# Shares OriginalLegacyFramebufferABI.h and original-bindings.o with NativeLegacyDisplay; verify exact PAC vtable match.
+ext_obj = OUT / 'ShengExternalDisplay.o'
+compile_cpp(KITS / 'ShengExternalDisplay.cpp', ext_obj,
+            ('-Oz', '-I', str(OUT), '-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(KITS)))
+ext_raw = ext_obj.read_bytes()
+ext_found = object_symbols(ext_raw)
+ext_vt = '__ZTV20ShengExternalDisplay'
+ext_own = ('__ZN20ShengExternalDisplay', '__ZNK20ShengExternalDisplay')
+ext_entries = object_vtable(ext_raw, ext_found, ext_vt, len(slots) + 1)
+require(all(ext_entries[:len(slots)]) and not ext_entries[len(slots)],
+        f'{ext_vt}: exact {len(slots)}-entry IOMobileFramebufferLegacy vtable')
+ext_owned = []
+for i, (name, word) in enumerate(ext_entries[:len(slots)]):
+    require(word >> 63 and word >> 48 & 1 and word >> 49 & 3 == 0 and (word >> 32) & 0xffff == slots[i][1],
+            f'{ext_vt} slot {i} ({name}) signed with IA, address diversity and original diversity {slots[i][1]:#x}')
+    if name.startswith(ext_own):
+        ext_owned.append(i)
+    elif '25IOMobileFramebufferLegacy' in name:
+        require(i not in pure, f'{ext_vt}: unresolved abstract target at slot {i}')
+        require(bindings.get(name) == slots[i][0] + slide,
+                f'{ext_vt} slot {i} ({name}) bound in original-bindings.S')
+    else:
+        require(i < BASE and slots[i][0] not in legacy_family,
+                f'{ext_vt} slot {i} ({name}) inherited unchanged by original family')
+require(pure <= set(ext_owned), f'{ext_vt}: every original abstract slot is implemented')
+ext_undef = {n for n, _, k in ext_found if k == 1 and 'IOMobileFramebufferLegacy' in n}
+require(ext_undef <= set(bindings),
+        f'{ext_vt}: every original-class import is bound: ' + ', '.join(sorted(ext_undef - set(bindings))))
+ext_late = OUT / 'ShengExternalDisplay.late.o'
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+     '--globalize-symbol=__GLOBAL__sub_I_ShengExternalDisplay.cpp', ext_obj, ext_late])
+board_objects.append(ext_late)
+print(f'ExternalDisplay: {len(ext_owned)} owned, {ext_vt} matches all {len(slots)} original diversities')
+print(f'Board drivers: {len(board_objects)} objects')
 archive = OUT / 'libNativeLegacyDisplay.late.a'
 archive.unlink(missing_ok=True)
 run(['xcrun', 'ar', 'rcs', archive, late, OUT / 'original-bindings.o', OUT / 'original-addresses.o',
@@ -893,7 +933,15 @@ sources = [
     KITS / 'MhiBoot.c', KITS / 'MhiBoot.h',
     KITS / 'SmmuBypass.h',
     soc / 'Sm8550Gcc.c',
-    USB / 'QcomDwc3.cpp', USB / 'QcomEusb2Phy.h', USB / 'QcomUcsi.h',
+    KITS / 'QcomScm.h', KITS / 'Wave4Port.h',
+    KITS / 'ShengDp.cpp', KITS / 'ShengDp.h', KITS / 'ShengDpCore.h',
+    KITS / 'ShengQmpDpTables.h', KITS / 'ShengExternalDisplay.cpp', KITS / 'AdspProbe.cpp',
+    KITS / 'AdspFirmware.c', KITS / 'ShengAdsp.h', KITS / 'GeniI2c.c',
+    KITS / 'GeniI2c.h', KITS / 'QcomSmem.c', KITS / 'QcomSmem.h',
+    KITS / 'QcomSmp2p.c', KITS / 'QcomSmp2p.h', KITS / 'QcomGlink.c',
+    KITS / 'QcomGlink.h', KITS / 'QcomQmp.c', KITS / 'QcomQmp.h',
+    KITS / 'Wave4.cpp', KITS / 'Wave4Battery.cpp', KITS / 'Wave4Policy.h',
+    USB / 'QcomQmpUsb3.h', USB / 'QcomDwc3.cpp', USB / 'QcomEusb2Phy.h', USB / 'QcomUcsi.h',
     KITS / 'UsbProbe.cpp',
     KITS / 'ShengEthernet.cpp',
     ROOT / 'drivers/SoftwareAES/NativeAES.cpp', ROOT / 'drivers/SoftwareAES/OriginalAESABI.h',

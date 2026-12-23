@@ -49,3 +49,6 @@ If the boot workflow overrides the default Data size, pass the same value via `-
 - [docs/HARDWARE.md](docs/HARDWARE.md) — Verified hardware dossier and `sheng`/`aston` diff table.
 - [porting.toml](porting.toml) — Structured UniXNU porting record.
 - [UniXNU Porting Guide](https://unixnu.com/porting/)
+
+
+See [Wave 4 bring-up](docs/WAVE4.md) for the experimental DP, USB-C, battery and amplifier paths, tests and hardware gaps.

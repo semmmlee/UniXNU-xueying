@@ -26,6 +26,9 @@ static IOService *gpuHandoffPresenter;
 extern "C" bool native_gop_gpu_offer(IOService *,void *display,IOMemoryDescriptor *,uint64_t stride,uint32_t width,uint32_t height,uint32_t format);
 extern "C" void native_gop_presenter_set_source(IOService *presenter,IOService *nub);
 volatile uint32_t native_legacy_gpu_fallbacks,native_legacy_gpu_last_status;
+extern "C" void sheng_external_display_static_init(void) __asm__("__GLOBAL__sub_I_ShengExternalDisplay.cpp") __attribute__((weak_import));
+extern "C" IOService *sheng_external_display_allocate(void) __attribute__((weak_import));
+static IOService *activeExternalDisplay,*activeExternalNub;
 static IOService *activeLegacyDisplay;
 // Keep one diagnostic mapping alive until reboot, even after backend stop.
 // The pulse is permanently closed before any system-frame copy.
@@ -505,6 +508,7 @@ void native_legacy_display_probe(void) {
     native_legacy_stage=1;void *handle=OSMetaClass::preModLoad(g_kernel_kmod_info.name);
     if(!handle){native_legacy_display_checkpoint();return;}
     native_legacy_display_static_init();
+    {unsigned dpLvl=0;if(PE_parse_boot_argn("dp",&dpLvl,sizeof dpLvl) && dpLvl>=3u && &sheng_external_display_static_init)sheng_external_display_static_init();}
     native_gop_presenter_static_init();native_legacy_meta_status=OSMetaClass::postModLoad(handle);
     if(native_legacy_meta_status){native_legacy_display_checkpoint();return;}
     PE_Video video={};native_legacy_stage=2;
@@ -539,6 +543,57 @@ extern "C" void sheng_gpu_pool_probe(void);
 extern "C" void sheng_gpu_power_probe(void);
 extern "C" void sheng_wifi_probe(void);
 extern "C" void sheng_bluetooth_probe(void);
+extern "C" void sheng_dp_probe(void) __attribute__((weak_import));
+extern "C" int sheng_ext_display_attach(void) {
+    if (activeExternalDisplay) return 0;
+    if (!&sheng_external_display_allocate) return -1;
+    IOService *parent = IOService::getResourceService();
+    IORegistryEntry *dtParent = IORegistryEntry::fromPath("/arm-io", gIODTPlane);
+    if (!parent || !dtParent) { OSSafeReleaseNULL(dtParent); return -2; }
+    IOService *extDisp = sheng_external_display_allocate();
+    IOService *extNub = new IOService;
+    int rc = -3;
+    if (extDisp && extNub && extDisp->init() && extNub->init()) {
+        extNub->setName("ShengExternalFramebuffer");
+        const char extType[] = "ext-display-subsystem";
+        OSData *extTypeData = OSData::withBytes(extType, sizeof(extType));
+        if (extNub->attach(parent) && extNub->start(parent)) {
+            bool extDt = false;
+            if (extTypeData && extNub->setProperty("device_type", extTypeData)) {
+                extNub->setProperty("external", kOSBooleanTrue);
+                extNub->setName("dispext0", gIODTPlane);
+                extDt = extNub->attachToParent(dtParent, gIODTPlane);
+            }
+            SInt32 extScore = 0;
+            bool extAttached = false, extStarted = false;
+            if (extDt && extDisp->probe(extNub, &extScore) == extDisp) {
+                extAttached = extDisp->attach(extNub);
+                if (extAttached) extStarted = extDisp->start(extNub);
+            }
+            if (extStarted) {
+                activeExternalDisplay = extDisp;
+                activeExternalNub = extNub;
+                extDisp = nullptr;
+                extNub = nullptr;
+                rc = 0;
+            } else {
+                IOLog("sheng ext: attach failed dt=%u att=%u\n", extDt ? 1u : 0u, extAttached ? 1u : 0u);
+                if (extAttached) extDisp->detach(extNub);
+                if (extDt) extNub->detachFromParent(dtParent, gIODTPlane);
+                extNub->stop(parent);
+                extNub->detach(parent);
+                rc = extDt ? (extAttached ? -6 : -5) : -4;
+            }
+        }
+        OSSafeReleaseNULL(extTypeData);
+    }
+    OSSafeReleaseNULL(extDisp);
+    OSSafeReleaseNULL(extNub);
+    OSSafeReleaseNULL(dtParent);
+    return rc;
+}
+extern "C" void sheng_adsp_probe(void);
+extern "C" void xueying_sensors_start(void);
 extern "C" void sheng_usb_probe(void);
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 extern "C" void sheng_ethernet_probe(void);
@@ -635,6 +690,9 @@ void native_legacy_display_late_probe(void) {
     sheng_wifi_probe();
     sheng_bluetooth_probe();
     sheng_usb_probe();
+    sheng_dp_probe();
+    sheng_adsp_probe();
+    xueying_sensors_start();
     sheng_buttons_probe();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     sheng_ethernet_probe();
@@ -707,6 +765,9 @@ void native_legacy_display_late_probe(void) {
                     if(attached){native_legacy_stage=5;started=display->start(nub);native_legacy_start_result=started;}
                     if(started && phase==4) {
                         activeLegacyDisplay=display;activeGOPNub=nub;native_legacy_stage=10;
+                        unsigned dpLvl = 0;
+                        if (PE_parse_boot_argn("dp", &dpLvl, sizeof dpLvl) && dpLvl >= 3u)
+                            (void)sheng_ext_display_attach();
                         {
                             unsigned gpu=0;PE_parse_boot_argn("fb-gpu",&gpu,sizeof gpu);
                             if(gpu==1) {

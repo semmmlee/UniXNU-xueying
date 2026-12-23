@@ -35,7 +35,7 @@ lba_bytes = 4096
 #   Adreno740 -> Sm8550Platform, AdrenoPM4, AdrenoFirmware, ArmSmmu4K
 #   NativeMetal -> Adreno740, AdrenoPM4
 #   ShengHidInput -> ShengNovatekTouch (embedded stub; xueying compiles GoodixGt9966 instead)
-# Deferred: ADSP (pmic_glink / USB-C 5V OTG boost / dual battery), 3x TFA9873 audio, QcomIris.
+# Wave 4: ADSP PMIC GLINK, USB-C OTG/DP, dual gauges, TFA9873 identification. Playback and Iris pending.
 include = [
   "ArmDTPlatform",
   "ArmCpu",
@@ -144,9 +144,9 @@ root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
 title = "macOS 27.3 (OnePlus Open)"
 panic_screen = true
-# Wave-3.1 macOS 27.3 boot arguments: zero-copy DPU direct scanout (dpu-scanout=2, sheng-dpu-scanout=2,
+# Wave-4 macOS 27.3 boot arguments: zero-copy DPU direct scanout (dpu-scanout=2, sheng-dpu-scanout=2,
 # fb-half=2, ca-triple-buffer=1), 8-core EPSS CPUFreq governor, Goodix GT9966 inner touch (falling-edge IRQ +
-# 90 deg CW default), PMK8550/PM8550 buttons, WCN7850 Wi-Fi 6E (sheng-wifi=5, 19 APs verified) + Bluetooth 5.3.
+# touch-flip=6 as on the latest inner-panel build), PMK8550/PM8550 buttons, WCN7850 Wi-Fi 6E (sheng-wifi=5, 19 APs verified) + Bluetooth 5.3.
 # No data-reset=1 (120 GiB Data store on sda15 is already initialized).
 kernel_args = [
   "-v",
@@ -212,7 +212,10 @@ kernel_args = [
   "vsync-fixed=1",
   "ethernet=1",
   "usb=1",
-  "usb-host=5",
+  "adsp=2",
+  "dp=3",
+  "log-power=1",
+  "log-audio=1",
 ]
 text_fixups = [
   "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",

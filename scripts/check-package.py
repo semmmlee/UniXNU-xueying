@@ -42,6 +42,10 @@ def main():
                        'LegacyDisplayProbe.cpp KeyStoreProbe.cpp SoftwareAesProbe.cpp '
                        'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
                        'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
+                       'Wave4.cpp Wave4Port.h Wave4Policy.h Wave4Battery.cpp AdspProbe.cpp AdspFirmware.c ShengAdsp.h '
+                       'QcomScm.h QcomQmp.c QcomQmp.h QcomGlink.c QcomGlink.h QcomSmem.c QcomSmem.h '
+                       'QcomSmp2p.c QcomSmp2p.h GeniI2c.c GeniI2c.h ShengExternalDisplay.cpp '
+                       'ShengDp.cpp ShengDp.h ShengDpCore.h ShengQmpDpTables.h '
                        'ShengPowerPolicy.cpp ShengPowerPolicy.h '
                        'HidInputProbe.cpp ButtonProbe.cpp ShengSleep.h '
                        'TouchBoard.h TouchProbe.cpp GoodixGt9966.c GoodixGt9966.h '
@@ -50,7 +54,8 @@ def main():
                        'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split()
     for source in package_sources:
         require((DEVICE / 'package' / source).is_file(), f'Missing package input {source}')
-    for rel in ('drivers/QcomDwc3/QcomDwc3.cpp', 'drivers/QcomDwc3/QcomEusb2Phy.h',
+    for rel in ('drivers/QcomDwc3/QcomQmpUsb3.h', 'drivers/QcomDwc3/QcomUcsi.h',
+                'drivers/QcomDwc3/QcomDwc3.cpp', 'drivers/QcomDwc3/QcomEusb2Phy.h',
                 'scripts/legacy-display-26C5035r.json', 'scripts/software-aes-26C5035r.json',
                 'scripts/net-ether-26C5035r.json', 'scripts/usb-xdci-26C5035r.json',
                 'scripts/usb-xhci-26C5035r.json',

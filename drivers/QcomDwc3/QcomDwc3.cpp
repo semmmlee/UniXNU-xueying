@@ -7,6 +7,7 @@
 #include "OriginalUsbXhciABI.h"
 #include "QcomEusb2Phy.h"
 #include "QcomUcsi.h"
+#include "QcomQmpUsb3.h"
 #include "QcomRpmh.h"
 #include "AppsSmmuLock.h"
 #include <IOKit/IOLib.h>
@@ -459,6 +460,7 @@ public:
 OSDefineMetaClassAndStructors(QcomDwc3Xhci, AppleUSBXHCI)
 
 namespace {
+static uint32_t comboReady;
 bool bringUp() {
     stage(1);
     if (!mapRegion(gGcc, kGcc, 0x1f0000) || !mapRegion(gTcsrMap, kTcsr, 0x1000) || !mapRegion(gPhy, kPhy, 0x1000) ||
@@ -486,6 +488,7 @@ bool bringUp() {
     native_usb_stats[1] = id;
     window.map->release();
     if ((id & 0xffff0000u) != 0x55330000u && (id & 0xffff0000u) != 0x33310000u && (id & 0xffff0000u) != 0x33320000u) {stage(-9); return false;}
+    __atomic_store_n(&comboReady, 1u, __ATOMIC_RELEASE);
     stage(9);
     return true;
 }
@@ -570,7 +573,7 @@ void setCoreRole(int role) {
 }
 // No-op while symmetric USB 2.0 High-Speed is active (avoids reading Xiaomi orientation GPIO 11).
 void followOrientation() {}
-void enterHost() {
+bool enterHost() {
     QcomDwc3Nub *nub = OSTypeAlloc(QcomDwc3Nub);
     // DWC3_XHCI_REGS_END: the host registers below the global ones.
     IODeviceMemory *range = IODeviceMemory::withRange(kCore, 0x8000);
@@ -597,20 +600,22 @@ void enterHost() {
     OSSafeReleaseNULL(ranges); OSSafeReleaseNULL(range); OSSafeReleaseNULL(zero);
     if (done) gHostNub = nub;
     else if (nub) {QcomDwc3Nub::route(nullptr); nub->terminate(kIOServiceSynchronous); nub->release();}
+    return done;
 }
-void enterRole(int role) {
-    if (role == kRoleNone) return;
+bool enterRole(int role) {
+    if (role == kRoleNone) return true;
     followOrientation();
     setCoreRole(role);
     if (role == kRoleHost) {
         vbusOverride(false);
-        enterHost();
+        return enterHost();
     } else {
         QcomDwc3Nub::route(gDeviceNub);
         // A USB host on the cable: lockdownd's launch event, then the family goes on the bus when configd's description arrives.
         IOService::getResourceService()->setProperty("AppleUSBCableType", "USBHost");
         native_usb_stats[20] = (uint32_t)gController->cable(true);
     }
+    return true;
 }
 void hostStats() {
     if (gCoreRole != kRoleHost) return;
@@ -651,15 +656,57 @@ void roleThread(void *, wait_result_t) {
         if (role == kRoleHost) gDeviceStackAllowed = false;
         leaveRole(gRoleApplied);
         gRoleApplied = kRoleNone;
-        enterRole(role);
-        gRoleApplied = role;
-        native_usb_stats[44] = (uint32_t)role | (uint32_t)gRoleWanted << 8 | (uint32_t)gCoreRole << 16;
+        const bool applied = enterRole(role);
+        IOLockLock(gRoleLock);
+        if (applied) gRoleApplied = role;
+        else if (gRoleWanted == role) gRoleWanted = kRoleNone; // wait for a new cable event
+        native_usb_stats[44] = (uint32_t)gRoleApplied | (uint32_t)gRoleWanted << 8 | (uint32_t)gCoreRole << 16;
+        IOLockUnlock(gRoleLock);
         native_usb_stats[45] = native_usb_stats[45] + 1;
         native_usb_stats[35] = ((native_usb_stats[35] & 0xffffu) + 1) | (uint32_t)(role == kRoleDevice) << 16;
     }
 }
 extern "C" void qcom_dwc3_vbus(int online) {
     gVbusOn = online != 0;
+    cableChanged();
+}
+// The DP worker serializes combo PHY operations. USB only uses the UTMI path.
+static Region gQmpPhy;
+extern "C" bool xueying_combo_ready(void) {
+    return __atomic_load_n(&comboReady, __ATOMIC_ACQUIRE) != 0;
+}
+extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse) {
+    if (!xueying_combo_ready()) return -19;
+    bool ok = gQmpPhy.va != nullptr || mapRegion(gQmpPhy, 0x088e8000, 0x3000);
+    if (ok && (gGcc.va[0x39060 / 4] & (1u << 31))) {
+        ok = rcg(0x39070, 0) && branch(0x39060) && branch(0x39064);
+    }
+    if (ok) {
+        volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
+        auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
+        auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
+        wr(kQmpComPower, rd(kQmpComPower) | 1u);
+        wr(kQmpComTypec, (1u << 1) | (reverse ? 1u : 0u));
+        if (dpActive) {
+            wr(kQmpComMode, fourLane ? 2u : 3u); // 2=DP_ONLY, 3=USB3+DP combo
+            wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & (fourLane ? ~0x3u : ~0xfu));
+            wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
+            wr(kQmpComReset, rd(kQmpComReset) & ~1u);
+            if (fourLane && gScratch.va) selectUtmiClock();
+        } else {
+            wr(kQmpComMode, 1u); // USB3_MODE
+            wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & ~0xcu);
+            wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
+            wr(kQmpComReset, rd(kQmpComReset) & ~1u);
+        }
+    }
+    return ok ? 0 : -5;
+}
+
+extern "C" void qcom_ucsi_offline(void) {
+    memset(&gUcsi, 0, sizeof gUcsi);
+    gVbusOn = 0;
+    native_usb_stats[40] = native_usb_stats[41] = 0;
     cableChanged();
 }
 extern "C" void qcom_dwc3_host_load(int result) {native_usb_stats[46] = (uint32_t)result << 16;}
@@ -681,6 +728,11 @@ extern "C" uint32_t qcom_ucsi_tick(uint8_t *out) {
     const uint32_t n = ucsi_tick(&gUcsi, out);
     ucsiStats();
     return n;
+}
+// Re-read GET_CONNECTOR_STATUS rather than trusting an old CCI.
+extern "C" uint32_t qcom_ucsi_refresh(uint8_t *out) {
+    if (gUcsi.state != kUcsiReady) return 0;
+    return ucsi_command(&gUcsi, kUcsiAskStatus, out, kUcsiStatus);
 }
 extern "C" bool qcom_ucsi_polling(void) {return gUcsi.polling != 0;}
 extern "C" uint32_t qcom_ucsi_request_data_host(uint8_t *out) {

@@ -2318,8 +2318,17 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
   // Battery power source (ShengBattery.cpp): stage, percent, mV, mA, temperature (raw), flags (present, external, charging, full,
   // notifications on), refresh cycles, answers, timeouts|errors<<16, notifications, USB type, full/design mAh, cycles, dropped|ignored<<16,
   // send refusals.
-  if (&native_battery_stats && native_battery_stats[0]) {
-    char row[200];
+  {
+    char row[256];
+    extern void xueying_wave4_report(char *, size_t);
+    extern void xueying_dp_report(char *, size_t);
+    extern void wave4_amp_report(char *, size_t);
+    xueying_dp_report(row, sizeof row);
+    if (row[0]) at = put(out, at, cap, row, sizeof row);
+    wave4_amp_report(row, sizeof row);
+    at = put(out, at, cap, row, sizeof row);
+    xueying_wave4_report(row, sizeof row);
+    at = put(out, at, cap, row, sizeof row);
     if (&native_usb_stats) {
       // QcomDwc3: stage, core id, hardware parameters 0, 3, 7, GDSCs, SMMU, repeater, rails, session bits, interrupts, power calls.
       snprintf(row, sizeof row, boot_log_dc_fmt_81, (int)native_usb_stats[0],
@@ -2334,13 +2343,16 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
                native_usb_stats[23], native_usb_stats[24], native_usb_stats[25], native_usb_stats[26], native_usb_stats[27], native_usb_stats[28],
                native_usb_stats[29], native_usb_stats[30], native_usb_stats[31]);
       at = put(out, at, cap, row, sizeof row);
-      snprintf(row, sizeof row, "[usb ss] retimer=%x pcs=%x reverse=%u vbus=%x ltssm=%x/%x pipe=%x cycle=%u", native_usb_stats[32], native_usb_stats[33], native_usb_stats[34], native_usb_stats[35], native_usb_stats[36], native_usb_stats[37], native_usb_stats[38], native_usb_stats[39]);
+      snprintf(row, sizeof row, "[usb ss] retimer=%x pcs=%x reverse=%u role_events=%x ltssm=%x/%x pipe=%x cycle=%u", native_usb_stats[32], native_usb_stats[33], native_usb_stats[34], native_usb_stats[35], native_usb_stats[36], native_usb_stats[37], native_usb_stats[38], native_usb_stats[39]);
       at = put(out, at, cap, row, sizeof row);
       snprintf(row, sizeof row, "[usb ucsi] state=%x status=%x cci=%x changes=%x", native_usb_stats[40], native_usb_stats[41], native_usb_stats[42], native_usb_stats[43]);
       at = put(out, at, cap, row, sizeof row);
       snprintf(row, sizeof row, "[usb host] role=%x n=%u xhci=%x cmd=%x sts=%x port=%x/%x hcs=%x dev=%u last=%x", native_usb_stats[44], native_usb_stats[45], native_usb_stats[46], native_usb_stats[47], native_usb_stats[48], native_usb_stats[49], native_usb_stats[50], native_usb_stats[51], native_usb_stats[52], native_usb_stats[53]);
       at = put(out, at, cap, row, sizeof row);
     }
+  }
+  if (&native_battery_stats && native_battery_stats[0]) {
+    char row[200];
     snprintf(row, sizeof row, boot_log_battery_format,
              native_battery_stats[0], native_battery_stats[1], native_battery_stats[2], native_battery_stats[3], native_battery_stats[4],
              native_battery_stats[5], native_battery_stats[6], native_battery_stats[7], native_battery_stats[8], native_battery_stats[9],
@@ -2988,7 +3000,8 @@ static const struct {const char *prefix; uint8_t group;} log_tags[] = {
   {boot_log_tag_obs3, LogGpu}, {"bo ", LogGpu}, {"mem]", LogGpu}, {"maint", LogGpu}, {"submit us", LogGpu}, {"vm ", LogGpu}, {"import", LogGpu}, {"walk", LogGpu}, {"coherence", LogGpu},
   {"display", LogDisplay}, {"direct scanout", LogDisplay}, {"scanout", LogDisplay}, {"dpu", LogDisplay}, {"swap", LogDisplay},
   {"wifi", LogWifi}, {"qrtr", LogWifi},
-  {"audio", LogAudio}, {"mic", LogAudio}, {"amps", LogAudio}, {"adsp", LogAudio},
+  {"usb", LogInput}, {"dp", LogDisplay}, {"amps", LogAudio},
+  {"audio", LogAudio}, {"mic", LogAudio}, {"adsp", LogAudio},
   {"touch", LogInput}, {"hid", LogInput},
   {"video", LogVideo},
   {"thermal", LogPower}, {"board clock", LogPower}, {"battery", LogPower}, {"charger", LogPower}, {"clocks", LogPower}, {"cpu", LogPower},

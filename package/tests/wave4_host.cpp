@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../Wave4Policy.h"
+#include "../XueyingAudio.h"
+#include "../ShengDpCore.h"
+#include "../../drivers/QcomDwc3/QcomUcsi.h"
+
+namespace {
+using namespace wave4;
+uint32_t errors, pmicFlags, lastBC, status;
+int external;
+bool valid, safe = true;
+uint8_t out[1024];
+Request sent;
+bool sendPacket(const void *p, unsigned n) {
+    if (n == sizeof sent) memcpy(&sent, p, n);
+    return true;
+}
+bool wave4_source_safe() {return safe;}
+void qcom_ucsi_offline() {valid = false;}
+void xueying_dp_offline() {}
+unsigned qcom_ucsi_start(uint8_t *) {return 12;}
+unsigned sheng_dp_altmode_start(uint8_t *) {return 24;}
+bool qcom_ucsi_connection(uint32_t *gen, uint32_t *s) {*gen = 1; *s = status; return valid;}
+#include "../Wave4Port.h"
+void message(Port &p, uint32_t op, uint32_t prop, uint32_t val = 0, uint32_t rc = 0) {
+    uint32_t data[] = {charger, op == 7 ? 2u : 1u, op, prop, val, rc};
+    p.bc(reinterpret_cast<uint8_t *>(data), op == 4 ? 12 : op == 7 ? 16 : sizeof data);
+}
+constexpr uint32_t host = 2u << 29 | 7u << 19;
+Port connect() {
+    Port p = {};
+    p.permitted = true;
+    p.reset(true, false);
+    message(p, 4, 0);
+    p.step();
+    assert(sent.property == 17 && sent.value == 1 && sent.opcode == 0x33);
+    message(p, 0x33, 17, 1);
+    valid = true;
+    status = host;
+    p.step();
+    assert(!p.command && !p.supplied);
+    message(p, 7, 0x50);
+    p.step();
+    assert(p.command == 24 && sent.value == 1 && !p.supplied);
+    return p;
+}
+void protocol() {
+    QcomUcsi u = {};
+    uint8_t buf[48] = {};
+    assert(ucsi_start(&u, out) == 12);
+    u.buffer_bytes = sizeof buf;
+    auto reply = [&](uint32_t cci) {
+        ucsi_put32(buf + kUcsiOffCci, cci);
+        return ucsi_advance(&u, out, buf);
+    };
+    assert(reply(0) == 64 && u.state == kUcsiResetting);
+    reply(kUcsiCciResetComplete);
+    reply(kUcsiCciCommandComplete);
+    reply(kUcsiCciAckComplete);
+    assert(u.state == kUcsiAskStatus);
+    ucsi_put32(buf + kUcsiOffMessageIn, host);
+    reply(kUcsiCciCommandComplete);
+    reply(kUcsiCciAckComplete);
+    assert(u.connected && u.usb && u.status_valid && u.partner == kUcsiPartnerUfp);
+    reply(2);
+    ucsi_put32(buf + kUcsiOffMessageIn, 0);
+    reply(kUcsiCciCommandComplete);
+    reply(kUcsiCciAckComplete);
+    reply(kUcsiCciAckComplete);
+    assert(!u.connected && u.state == kUcsiReady);
+}
+}
+int main() {
+    protocol();
+    xueying_audio::Period pcm = {};
+    int32_t stereo[192] = {INT32_MIN, INT32_MAX};
+    stereo[96] = 45;
+    stereo[97] = -35;
+    xueying_audio::pack(pcm, stereo, false);
+    assert(pcm.samples[0][2][0] == INT32_MAX);
+    assert(pcm.samples[1][0][0] == 45 && pcm.samples[1][1][0] == -35);
+    assert(pcm.samples[1][2][0] == -45 && !pcm.samples[1][3][0]);
+    xueying_audio::pack(pcm, stereo, true);
+    for (auto &block : pcm.samples)
+        for (auto &slot : block)
+            for (auto v : slot) assert(!v);
+    assert(weighted(0,100) == 31 && weighted(100,0) == 69 && weighted(83,83) == 83);
+    Cell a = {16, 3800, 3000, -300};
+    assert(a.canSource());
+    a.soc = 15;
+    assert(!a.canSource());
+    a.soc = 101;
+    assert(!a.valid());
+    a = {70, 3300, 3000, -300};
+    assert(!a.canSource());
+    a = {70, 4100, 3200, -300};
+    assert(!a.canSource());
+    for (unsigned bits = 0; bits < 64; ++bits) {
+        unsigned s = ((bits >> 3) << 29) | ((bits & 7) << 19);
+        assert(sourcePort(s) == (bits == 23 || bits == 39));
+        assert(!allowBoost(false, true, true, s));
+        assert(!allowBoost(true, false, true, s));
+        assert(!allowBoost(true, true, false, s));
+    }
+    for (int cause = 0; cause < 5; ++cause) {
+        Port p = connect();
+        message(p, 0x33, 24, 1);
+        assert(p.supplied);
+        if (!cause) message(p, 7, 0x51);
+        if (cause == 1) safe = false;
+        if (cause == 2) status = 0;
+        if (cause == 3) status &= ~(1u << 20);
+        if (cause == 4) valid = false;
+        p.step();
+        assert(p.stopping && sent.property == 24 && !sent.value);
+        message(p, 0x33, 24, 1);
+        assert(p.stopping);
+        message(p, 0x33, 24, 0);
+        assert(!p.supplied && !p.stopping);
+        safe = true;
+    }
+    Port p = connect();
+    for (int i = 0; i < 51; ++i) p.step();
+    assert(p.blocked && p.stopping && sent.property == 24 && !sent.value);
+    p = connect();
+    p.reset(false, true);
+    p.reset(true, p.stopping);
+    p.step();
+    assert(!sent.value && sent.property == 24);
+    p = connect();
+    message(p, 0x33, 24, 1, 1);
+    p.step();
+    assert(p.blocked && p.stopping && !sent.value);
+    puts("PASS Wave 4 PCM packing, dual gauges, UCSI, PMIC notifications, detach, stale data and errors");
+}
