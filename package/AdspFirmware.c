@@ -72,7 +72,9 @@ static int mountPartition(void)
         // ENXIO while the UFS driver is not ready yet: the caller tries again later
         if (!native_ufs_part_find(names[i], &p->lun, &p->first, &blocks)) {rc = ENXIO; continue;}
         p->cached = UINT64_MAX;
-        rc = fat_mount(v, blocks * 4096, partitionRead, p) ? EFTYPE : 0;
+        if (!blocks || blocks > UINT64_MAX / 4096) {rc = EFTYPE; continue;}
+        int mounted = fat_mount_xueying_modem(v, blocks * 4096, partitionRead, p);
+        rc = mounted == FatReadError ? EIO : (mounted ? EFTYPE : 0);
     }
     if (rc) {IOFreeType(p, struct partition); IOFreeType(v, FatVolume); return rc;}
     gPart = p;

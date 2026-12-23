@@ -43,6 +43,8 @@ typedef struct {
 } FatFile;
 
 int fat_mount(FatVolume *v, uint64_t size, FatRead read, void *context);
+/* Only for CPH2551 modem_a/b. The backing GPT size remains the hard read limit. */
+int fat_mount_xueying_modem(FatVolume *v, uint64_t size, FatRead read, void *context);
 /* path: names separated by '/', each matched in any case against the long name, else the 8.3 name ("image/adsp.b00"). */
 int fat_open(FatVolume *v, const char *path, FatFile *file);
 int fat_read(FatVolume *v, const FatFile *file, uint64_t offset, void *to, size_t length);

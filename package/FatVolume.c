@@ -11,7 +11,7 @@ static int vread(FatVolume *v, uint64_t offset, void *to, size_t length)
     return v->read(v->context, offset, to, length) ? FatReadError : FatOk;
 }
 
-int fat_mount(FatVolume *v, uint64_t size, FatRead read, void *context)
+static int mount_volume(FatVolume *v, uint64_t size, FatRead read, void *context, int modem)
 {
     uint8_t b[512];
     if (!v || !read) return FatReadError;
@@ -28,8 +28,19 @@ int fat_mount(FatVolume *v, uint64_t size, FatRead read, void *context)
         return FatNotFat;
     const uint64_t root_sectors = ((uint64_t)root * 32 + bps - 1) / bps;
     const uint64_t data_sector = reserved + (uint64_t)fats * fat_sectors + root_sectors;
-    if (total <= data_sector || (uint64_t)total * bps > size) return FatNotFat;
-    const uint64_t clusters = (total - data_sector) / spc;
+    uint32_t usable = total;
+    if ((uint64_t)total * bps > size) {
+        /* CPH2551 modem_a/b: the stock FAT16 BPB describes 320 MiB, the
+         * physical partition contains only 300 MiB. Preserve the FAT/root
+         * offsets. Permit only complete clusters backed by the partition.
+         * Never extend v->size or apply this exception to other layouts. */
+        if (!modem || size != 300ULL * 1024 * 1024 || bps != 4096 || spc != 4 ||
+            reserved != 1 || fats != 2 || root != 512 || le16(b + 22) != 11 ||
+            le16(b + 19) != 0 || total != 81920) return FatNotFat;
+        usable = (uint32_t)(size / bps);
+    }
+    if (usable <= data_sector) return FatNotFat;
+    const uint64_t clusters = (usable - data_sector) / spc;
     if (clusters < 4085) return FatNotFat;  /* FAT12 */
     v->fat32 = clusters >= 65525;
     if (v->fat32 ? root != 0 : root == 0) return FatNotFat;
@@ -44,6 +55,16 @@ int fat_mount(FatVolume *v, uint64_t size, FatRead read, void *context)
     v->root_entries = root;
     v->root_cluster = v->fat32 ? le32(b + 44) & 0x0fffffff : 0;
     return FatOk;
+}
+
+int fat_mount(FatVolume *v, uint64_t size, FatRead read, void *context)
+{
+    return mount_volume(v, size, read, context, 0);
+}
+
+int fat_mount_xueying_modem(FatVolume *v, uint64_t size, FatRead read, void *context)
+{
+    return mount_volume(v, size, read, context, 1);
 }
 
 static int valid(const FatVolume *v, uint32_t cluster) {return cluster >= 2 && cluster - 2 < v->clusters;}

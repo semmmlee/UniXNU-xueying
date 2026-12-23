@@ -706,7 +706,8 @@ extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse) 
 extern "C" void qcom_ucsi_offline(void) {
     memset(&gUcsi, 0, sizeof gUcsi);
     gVbusOn = 0;
-    native_usb_stats[40] = native_usb_stats[41] = 0;
+    native_usb_stats[40] = 0;
+    native_usb_stats[41] = 0;
     cableChanged();
 }
 extern "C" void qcom_dwc3_host_load(int result) {native_usb_stats[46] = (uint32_t)result << 16;}
