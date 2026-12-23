@@ -163,8 +163,39 @@ extern volatile uint32_t native_legacy_rej_rects[2][4] __attribute__((weak_impor
 extern char native_legacy_rej_class[32] __attribute__((weak_import));
 // Signals to started cores whose SIGPdisabled had never been cleared (xnu cpu_common.c sheng_sigp_recover).
 extern volatile uint32_t sheng_sigp_recovered __attribute__((weak_import));
-extern volatile uint32_t sheng_idle_sigp_cleared __attribute__((weak_import)), sheng_idle_sigp_refused __attribute__((weak_import)),
-  sheng_idle_enter[8] __attribute__((weak_import)), sheng_idle_disallowed[8] __attribute__((weak_import));
+// The UniXNU storage builder generates BootLogDefaults.c from one-line imports here.
+// Include the read-only telemetry shared with BootDiagExport even without the Sheng probes.
+extern volatile uint32_t native_gpu_ifpc[12] __attribute__((weak_import));
+extern volatile uint32_t native_gpu_dcvs_extra[5] __attribute__((weak_import));
+extern volatile uint32_t native_gpu_llcc[16] __attribute__((weak_import));
+extern volatile uint32_t native_backlight_bl_en[6] __attribute__((weak_import));
+extern volatile uint32_t native_wifi_aspm[6] __attribute__((weak_import));
+extern volatile uint32_t sheng_wifi_sleep_off_enabled __attribute__((weak_import));
+extern volatile uint32_t sheng_wifi_sleep_stats[6] __attribute__((weak_import));
+extern volatile uint32_t native_touch_stage_done __attribute__((weak_import));
+extern volatile uint32_t native_touch_frames __attribute__((weak_import));
+extern volatile uint32_t native_touch_wake_diag[6] __attribute__((weak_import));
+extern volatile int native_touch_error __attribute__((weak_import));
+extern volatile uint64_t *native_touch_report_ring __attribute__((weak_import));
+extern volatile uint32_t native_touch_report_count __attribute__((weak_import));
+extern uint64_t *native_legacy_vsync_ring __attribute__((weak_import));
+extern volatile uint32_t native_legacy_vsync_count __attribute__((weak_import));
+extern volatile uint32_t native_cpufreq_count __attribute__((weak_import));
+extern volatile uint64_t native_gop_virtual __attribute__((weak_import));
+extern void native_legacy_direct_snapshot(void) __attribute__((weak_import));
+extern uint32_t native_legacy_phase1_latch_snapshot(void *, uint32_t) __attribute__((weak_import));
+extern uint32_t native_legacy_phase1_e1_snapshot(void *, uint32_t) __attribute__((weak_import));
+extern volatile uint32_t native_legacy_ring_cap __attribute__((weak_import));
+extern volatile uint32_t native_legacy_ring_count __attribute__((weak_import));
+extern volatile uint32_t native_legacy_snap_count __attribute__((weak_import));
+extern volatile uint32_t native_gop_wait_ring_count __attribute__((weak_import));
+extern volatile uint64_t native_legacy_snap[64][2] __attribute__((weak_import));
+extern volatile uint64_t native_gop_wait_ring[64][3] __attribute__((weak_import));
+
+extern volatile uint32_t sheng_idle_sigp_cleared __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_sigp_refused __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_enter[8] __attribute__((weak_import));
+extern volatile uint32_t sheng_idle_disallowed[8] __attribute__((weak_import));
 extern volatile uint32_t native_hid_input_events[8] __attribute__((weak_import));
 extern volatile int native_hid_input_results[8] __attribute__((weak_import));
 extern char native_hid_input_registry[2048] __attribute__((weak_import));
@@ -258,7 +289,7 @@ extern volatile uint64_t native_ufs_store_rd_ops __attribute__((weak_import)), n
     native_ufs_store_max_ticks __attribute__((weak_import));
 // Command slots (ShengUfs RootCommands.h) and the root windows' reads: their count, transport time and integrity check time (CNTPCT ticks).
 extern void native_ufs_slot_stats(uint32_t *, uint32_t *, uint64_t *) __attribute__((weak_import));
-extern void native_ufs_stats_text(char *, size_t) __attribute__((weak_import));
+extern size_t native_ufs_stats_text(char *, size_t) __attribute__((weak_import));
 extern volatile uint64_t native_ufs_block_reads __attribute__((weak_import)), native_ufs_read_ticks __attribute__((weak_import)),
     native_ufs_verify_ticks __attribute__((weak_import));
 extern volatile int native_staged_apps_stage __attribute__((weak_import));
@@ -414,11 +445,16 @@ extern char native_video_fw_text[4][100] __attribute__((weak_import));
 extern volatile uint32_t native_video_fw_lines __attribute__((weak_import));
 extern char native_video_fw_error[6][200] __attribute__((weak_import));
 extern volatile uint32_t native_video_fw_errors __attribute__((weak_import));
-extern volatile uint32_t vt_paravirt_stage __attribute__((weak_import)), vt_paravirt_opens __attribute__((weak_import)),
-    vt_paravirt_messages __attribute__((weak_import)), vt_paravirt_refused __attribute__((weak_import));
-extern volatile uint32_t vt_host_sessions __attribute__((weak_import)), vt_host_frames_in __attribute__((weak_import)),
-    vt_host_frames_out __attribute__((weak_import)), vt_host_frames_dropped __attribute__((weak_import)),
-    vt_host_errors __attribute__((weak_import)), vt_host_error_stage __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_stage __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_opens __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_messages __attribute__((weak_import));
+extern volatile uint32_t vt_paravirt_refused __attribute__((weak_import));
+extern volatile uint32_t vt_host_sessions __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_in __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_out __attribute__((weak_import));
+extern volatile uint32_t vt_host_frames_dropped __attribute__((weak_import));
+extern volatile uint32_t vt_host_errors __attribute__((weak_import));
+extern volatile uint32_t vt_host_error_stage __attribute__((weak_import));
 extern volatile int32_t vt_host_error_value __attribute__((weak_import));
 extern char vt_host_trace[64][112] __attribute__((weak_import));
 extern volatile uint32_t vt_host_trace_count __attribute__((weak_import));
@@ -490,12 +526,15 @@ extern volatile uint32_t native_gpu_dcvs[15] __attribute__((weak_import));
 extern unsigned armcpu_stats_row(unsigned index, char *row, unsigned size) __attribute__((weak_import));
 extern volatile uint32_t sheng_edge_cross_type_steals[2] __attribute__((weak_import)), sheng_edge_idle_beside_excess[2] __attribute__((weak_import));
 #if (!defined(XNU_ARM64_16K_PAGES) || !XNU_ARM64_16K_PAGES) && (!defined(__ARM_16K_PG__) || !__ARM_16K_PG__)
-extern uint64_t cs_native4k_read_ticks __attribute__((weak_import)), cs_native4k_hash_ticks __attribute__((weak_import)),
-  cs_native4k_bytes __attribute__((weak_import));
+extern uint64_t cs_native4k_read_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_hash_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_bytes __attribute__((weak_import));
 extern unsigned long cs_native4k_ready_blobs __attribute__((weak_import));
-extern uint64_t cs_native4k_digest_wall[2] __attribute__((weak_import)), cs_native4k_digest_cpu[2] __attribute__((weak_import)),
-  cs_native4k_digest_bytes[2] __attribute__((weak_import)), cs_native4k_chunk_ticks __attribute__((weak_import)),
-  cs_native4k_record_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_wall[2] __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_cpu[2] __attribute__((weak_import));
+extern uint64_t cs_native4k_digest_bytes[2] __attribute__((weak_import));
+extern uint64_t cs_native4k_chunk_ticks __attribute__((weak_import));
+extern uint64_t cs_native4k_record_ticks __attribute__((weak_import));
 extern unsigned long cs_native4k_chunks_made __attribute__((weak_import));
 #endif
 extern volatile uint32_t sheng_edge_idle_beside_queued[2][8] __attribute__((weak_import));
@@ -1099,7 +1138,7 @@ static size_t compose(char *out, size_t cap, uint32_t slot, unsigned now) {
     if (native_legacy_state_words(words, sizeof words)) {at = put(out, at, cap, "[display state]", 16); at = put(out, at, cap, words, sizeof words);}
   }
   if (log_display_on && &native_legacy_prepare_report) {
-    char row[220];
+    char row[220] = {0};
     native_legacy_prepare_report(row, sizeof row);
     at = put(out, at, cap, "[scanout prepare]", 18); at = put(out, at, cap, row, sizeof row);
   }

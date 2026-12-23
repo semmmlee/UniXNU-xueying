@@ -77,6 +77,8 @@ jobs:
         run: |
           python3 UniXNU/scripts/porting-record.py check --device device
           python3 device/scripts/check-package.py --unixnu UniXNU
+          c++ -std=c++17 -Wall -Wextra -Werror device/scripts/test-boot-optional.cpp -o "$RUNNER_TEMP/test-boot-optional"
+          "$RUNNER_TEMP/test-boot-optional"
           bash device/scripts/package.sh --dry-run --skip-extract --os "$OS_INPUT" --page-size "$PAGE_INPUT" --unixnu ../UniXNU
         env:
           OS_INPUT: ${{ inputs.os }}
@@ -282,6 +284,7 @@ jobs:
       - name: package
         working-directory: device
         env:
+          UNIXNU_IPSW_JOBS: "16"
           UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
@@ -308,6 +311,13 @@ jobs:
             args=(--init-data "${args[@]}")
           fi
           bash scripts/package.sh "${args[@]}"
+
+      - name: Report unresolved kernel symbols
+        if: failure()
+        run: |
+          if [ -d UniXNU/out/xueying ]; then
+            find UniXNU/out/xueying -type f -name kernel.log -exec grep -hE 'Undefined symbols for architecture|", referenced from:|^ld: ' {} + || true
+          fi
 
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''

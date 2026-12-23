@@ -1134,7 +1134,12 @@ static void cs_thread(void *arg,wait_result_t result) {
 }
 void boot_client_sampler_start(void) {
  if(__atomic_exchange_n(&cs_started,1,__ATOMIC_ACQUIRE))return;
+#if defined(XUEYING_PMU_FIXUP_PATCH)
  PE_parse_boot_argn("cs-profile",&cs_profile,sizeof(cs_profile));
+#else
+ // PMU sampling requires the matching exception-handler patch in XNU.
+ cs_profile=0;
+#endif
  if(cs_profile && &sheng_pmu_fixup)sheng_pmu_fixup=sb_pmu_fixup;
  PE_parse_boot_argn("cs-exact",&cs_exact_enabled,sizeof(cs_exact_enabled));
  struct cs_rec *ring=(struct cs_rec *)IOMallocAligned(sizeof(struct cs_rec)*CS_RING,4096);

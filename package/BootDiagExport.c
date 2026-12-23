@@ -41,6 +41,8 @@ static const char d_prev_log[] BDE_DC = "The previous run's UFS log, copied befo
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_prev_log, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_prev_log, "S",
             d_prev_log);
 
+// Only register Sheng controls when their board drivers and diagnostic patches are present.
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 // The WiFi module's last 512 lines (WifiProbe.cpp), oldest first, each "<ms since its first line> <level> <text>"; ENOENT before the
 // first. The board log keeps only the lines each 2 s slot had room for. Read with `sysctl -n kern.unixnu_wifi_log`.
 #include "WifiLogExport.h"
@@ -132,8 +134,11 @@ static const char d_touch_diag[] BDE_DC = "One frame of the touch thread: counte
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_touch_diag, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_touch_diag, "A",
             d_touch_diag);
 
+#endif
+
 #define SHENG_FAIRPLAY_LOAD(symbol) (&(symbol) ? __atomic_load_n(&(symbol), __ATOMIC_RELAXED) : 0)
 
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 // Read-only telemetry for SoftwareAES hardware-key selectors and per-process hv_vmm_present filtering.
 // Read with `sysctl -n kern.unixnu_fairplay_diag`.
@@ -248,6 +253,7 @@ static int unixnu_aks_diag SYSCTL_HANDLER_ARGS {
 static const char d_aks_diag[] BDE_DC = "AppleKeyStoreState selector, per-user handle and recent-call telemetry";
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_aks_diag, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_aks_diag, "A",
             d_aks_diag);
+#endif
 
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 // Device-tree properties asked for by name and not found (the XNU patch iokit-dt-property-miss-report.patch records the
@@ -338,6 +344,7 @@ static const char d_fp_calls[] BDE_DC = "External-method calls to FairPlayIOKit 
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_fp_calls, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_fp_calls, "A",
             d_fp_calls);
 #endif
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 
 // Read-only live battery, charger and MiPPS auth counters (ShengBattery.cpp); reading never touches hardware or blocks.
 // Read with `sysctl -n kern.unixnu_charger_diag`.
@@ -591,6 +598,8 @@ static const char d_fp_status[] BDE_DC = "Read-only FPC1020 fingerprint hardware
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_fingerprint, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_fingerprint, "A",
             d_fp_status);
 
+#endif
+
 #include "ShengPowerPolicy.h"
 extern volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
 extern volatile uint32_t sheng_system_sleeping __attribute__((weak_import));
@@ -625,6 +634,7 @@ static int unixnu_require_root(const struct sysctl_req *req) {
   return kauth_cred_getuid(kauth_cred_get()) == 0 ? 0 : EPERM;
 }
 
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 static int unixnu_power_mode SYSCTL_HANDLER_ARGS {
 #pragma unused(oidp, arg1, arg2)
   if (!&sheng_power_mode) return ENOTSUP;
@@ -642,6 +652,8 @@ static const char d_power_mode[] BDE_DC = "Sheng platform power mode (0=auto, 1=
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_power_mode, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, unixnu_power_mode, "I",
             d_power_mode);
 
+#endif
+
 static int unixnu_psci_idle SYSCTL_HANDLER_ARGS {
 #pragma unused(arg1, arg2)
   if (!&armcpu_psci_idle_control) return ENOTSUP;
@@ -657,6 +669,7 @@ static const char d_psci_idle[] BDE_DC = "Opt-in ArmCpu PSCI CPU_SUSPEND idle mo
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_psci_idle, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_psci_idle, "I", d_psci_idle);
 
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 static int unixnu_panel_off_park SYSCTL_HANDLER_ARGS {
 #pragma unused(arg1, arg2)
   if (!&sheng_cpufreq_panel_off_park_control) return ENOTSUP;
@@ -718,6 +731,8 @@ static const char d_bright_save[] BDE_DC = "Bright-screen CPU/DDR/GPU idle saver
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_bright_save, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_bright_save, "I", d_bright_save);
 
+#endif
+
 static int unixnu_sleep_psci SYSCTL_HANDLER_ARGS {
 #pragma unused(arg1, arg2)
   if (!&armcpu_sleep_psci_control) return ENOTSUP;
@@ -734,6 +749,7 @@ static const char d_sleep_psci[] BDE_DC = "Platform sleep deep wait PSCI power_s
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_sleep_psci, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED,
             NULL, 0, unixnu_sleep_psci, "I", d_sleep_psci);
 
+#if defined(XUEYING_SHENG_DIAGNOSTICS)
 static int unixnu_ufs_ah8 SYSCTL_HANDLER_ARGS {
 #pragma unused(arg1, arg2)
   if (!&native_ufs_ah8_control) return ENOTSUP;
@@ -930,6 +946,8 @@ SYSCTL_PROC(_hw, OID_AUTO, unixnu_dpu_ubwc_scanout, CTLTYPE_INT | CTLFLAG_RW | C
 static const char d_pm_settings[] BDE_DC = "Sheng power policy mode, IOPM settings mask, and live power state";
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_pm_settings, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_pm_settings, "A",
             d_pm_settings);
+
+#endif
 
 extern void native_wifi_logf(int, const char *, ...) __attribute__((weak_import));
 /* Opt-in capture of the cache loader's own error log. Runs on the log writer,
@@ -1613,7 +1631,7 @@ static void rings_build(void) {
   static const char f_auto[] BL_DC_STR = "# autoreset: %s\n";
   RT(f_auto, boot_log_autoreset_text);
   if (&native_legacy_prepare_report) {
-    char status[256];
+    char status[256] = {0};
     native_legacy_prepare_report(status, sizeof status);
     static const char f_disp[] BL_DC_STR = "# display: %s; vsync ring allocated=%u recorded=%u\n";
     RT(f_disp, status,
