@@ -23,6 +23,6 @@ CONFIG_XNU_OWNER_DATA_MOUNT=y
 CONFIG_XNU_OWNER_UNION_SYSTEMOS=y
 # Rewritten automatically by runtime.py --init-data to match the newly generated macOS Data seed UUID:
 CONFIG_XNU_OWNER_DATA_VOLUME_UUID="00000000-0000-0000-0000-000000000000"
-# Disabled for Stage-A bring-up until board-specific legacy display archive is integrated:
-CONFIG_XNU_NATIVE_LEGACY_DISPLAY=n
+# Wave-1 graphical desktop bring-up (GopFramebuffer CPU-present + AKS + SoftwareAES + en0 + USB-C HS host):
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
 CONFIG_XNU_NATIVE_ADRENO=y

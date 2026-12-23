@@ -38,8 +38,20 @@ def main():
             (DEVICE / 'drivers/ShengUfs/RootLayout.h').read_text(), 'Unexpected UFS target')
     for source in ('BootLog.c BootReset.c BootProcessProbe.c BootUiTraceProbe.c BootProcessWorker.c '
                    'BootWatchdogPolicy.c BootDiagExport.c WifiFirmware.c BluetoothFirmware.c '
-                   'SourceStorage.cpp SourceRootPolicies.cpp SourceRootBinding.cpp BootLatencyTrace.c').split():
-        require((DEVICE / 'package' / source).is_file(), f'Missing storage input {source}')
+                   'SourceStorage.cpp SourceRootPolicies.cpp SourceRootBinding.cpp BootLatencyTrace.c '
+                   'LegacyDisplayProbe.cpp KeyStoreProbe.cpp SoftwareAesProbe.cpp '
+                   'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
+                   'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h').split():
+        require((DEVICE / 'package' / source).is_file(), f'Missing package input {source}')
+    for rel in ('drivers/QcomDwc3/QcomDwc3.cpp', 'drivers/QcomDwc3/QcomEusb2Phy.h',
+                'scripts/legacy-display-26C5035r.json', 'scripts/software-aes-26C5035r.json',
+                'scripts/net-ether-26C5035r.json', 'scripts/usb-xdci-26C5035r.json',
+                'scripts/usb-xhci-26C5035r.json'):
+        require((DEVICE / rel).is_file(), f'Missing Wave-1 input {rel}')
+    defconfig = (DEVICE / 'configs/xueying_macos_defconfig').read_text(encoding='utf-8')
+    require('CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y' in defconfig, 'CONFIG_XNU_NATIVE_LEGACY_DISPLAY must be y')
+    cmdline = ' '.join(board['payload']['kernel_args'])
+    require(len(cmdline) <= 1000, f'kernel_args exceeds 1000 bytes ({len(cmdline)})')
     catalog = {c['id']: c for c in read(core / 'components.toml')['component']}
     selected = {}
 
@@ -60,6 +72,7 @@ def main():
                 f'Missing archive recipe {script}')
     require(steps.index('Adreno740') < steps.index('build-adreno740-kits.py') <
             steps.index('build-adreno740-accelerator.py'), 'Adreno archive order is invalid')
+    require('build-gop-legacy-display-27.py' in steps, 'Missing build-gop-legacy-display-27.py step')
     anchors, sizes = set(), []
     for window in profile['userdata']['windows']:
         key = window['name'].lower()
@@ -71,7 +84,7 @@ def main():
     require(len(anchors) == 1 and len(sizes) == 3, 'Expected three windows with one owner')
     layout = runpy.run_path(str(DEVICE / 'scripts/build-root-storage.py'))['check_layout']
     total = layout(board, sizes, board['payload']['runtime']['data_gib'])
-    print(f'PASS: {len(steps)} archive steps, 13 storage sources, 3 policies, root bytes {total}')
+    print(f'PASS: {len(steps)} archive steps, 24 package sources, cmdline {len(cmdline)}B, 3 policies, root bytes {total}')
 
 
 if __name__ == '__main__':

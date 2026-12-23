@@ -29,13 +29,13 @@ last_lba = 123812607
 lba_bytes = 4096
 
 [components]
-# Stage-A / Phase-1 bring-up set (all canonical IDs from UniXNU/components.toml).
+# Wave-1 bring-up set (all canonical IDs from UniXNU/components.toml).
 # Transitive dependencies tracked in porting.toml:
 #   ShengUfs -> VirtioMmioBlock, VerifiedRoot
 #   Adreno740 -> Sm8550Platform, AdrenoPM4, AdrenoFirmware, ArmSmmu4K
 #   NativeMetal -> Adreno740, AdrenoPM4
-# Deferred to later stages: Goodix GT9966 SPI touch (QcomGeniSpi + custom HID driver),
-# Ath12kWifi (with PMK8550 GPIO3 32.768 kHz sleep_clk), QcaBluetooth, QcomDwc3, QcomIris, NativeIOA2Audio.
+# Deferred to later waves: Goodix GT9966 SPI touch (QcomGeniSpi + custom HID driver),
+# Ath12kWifi (with PMK8550 GPIO3 32.768 kHz sleep_clk), QcaBluetooth, QcomIris, NativeIOA2Audio.
 include = [
   "ArmDTPlatform",
   "ArmCpu",
@@ -45,6 +45,8 @@ include = [
   "RamBlock",
   "GopFramebuffer",
   "AppleKeyStoreState",
+  "SoftwareAES",
+  "QcomDwc3",
   "Adreno740",
   "NativeMetal",
 ]
@@ -70,7 +72,12 @@ archives = [
   "component:Adreno740",
   "build-adreno740-kits.py",
   "build-adreno740-accelerator.py",
+  "build-gop-legacy-display-27.py",
 ]
+
+[kernel.embedded_components]
+# SoftwareAES is compiled against the 26C5035r fixtures inside build-gop-legacy-display-27.py.
+SoftwareAES = "build-gop-legacy-display-27.py"
 
 [device_tree]
 source = "device:dts/xueying.dts"
@@ -127,7 +134,9 @@ root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
 loader = "firmware"
 title = "macOS 27.3 (OnePlus Open)"
 panic_screen = true
-# Stage-A macOS 27.3 boot arguments: verbose serial/framebuffer text console, APFS boot shim, AKS, Adreno addon.
+# Wave-1 macOS 27.3 boot arguments: GOP CPU-present desktop, SoftwareAES, AKS, en0 TimeSync Ethernet,
+# safe USB 2.0 High-Speed host (mouse/keyboard), APFS boot shim. No vc-text (avoids overwriting WindowServer)
+# and no gpu-addon (avoids loading NativeAdrenoMetal.bundle before Adreno 740 GPU power is enabled).
 kernel_args = [
   "-v",
   "serial=3",
@@ -138,7 +147,6 @@ kernel_args = [
   "native-source-storage=1",
   "native-ufs-root=1",
   "storage-probe=1",
-  "vc-text=1",
   "apfs-boot-shim=1",
   "aks=1",
   "aks-sls=3",
@@ -149,11 +157,28 @@ kernel_args = [
   "armcpu-self-ipi=1",
   "data-persist=2",
   "fb-bgra=1",
-  "gpu-addon=1",
   "timebase-hz=24000000",
   "vm_compression_limit=163840",
   "ci-mps=0",
   "disable-watchdogd=1",
+  "offline-mobile-graphics-load=1",
+  "offline-mobile-graphics-client=1",
+  "offline-legacy-register=1",
+  "offline-legacy-gop=1",
+  "offline-legacy-unit-scale=2",
+  "offline-legacy-pm=1",
+  "offline-legacy-validate=1",
+  "offline-legacy-transfer=1",
+  "offline-legacy-cpu-present=1",
+  "offline-legacy-phase=4",
+  "offline-key-events=1",
+  "no-lc=1",
+  "vsync=60",
+  "vsync-fixed=1",
+  "gop-hw-vblank=0",
+  "ethernet=1",
+  "usb=1",
+  "usb-host=5",
 ]
 text_fixups = [
   "dyld_shared_cache_arm64e.03,5de1134,08060037,1f2003d5",
