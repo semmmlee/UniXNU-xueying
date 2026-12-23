@@ -137,6 +137,7 @@ kernel_args = [
   "use_contiguous_hint=0",
   "native-source-storage=1",
   "native-ufs-root=1",
+  "storage-probe=1",
   "vc-text=1",
   "apfs-boot-shim=1",
   "aks=1",
