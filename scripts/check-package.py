@@ -36,15 +36,17 @@ def main():
     require('max_image_bytes' not in board['bootimg']['image'], 'Misplaced image limit')
     require('#define SHENG_UFS_ROOT_PARTITION "unixnu"' in
             (DEVICE / 'drivers/ShengUfs/RootLayout.h').read_text(), 'Unexpected UFS target')
-    for source in ('BootLog.c BootReset.c BootProcessProbe.c BootUiTraceProbe.c BootProcessWorker.c '
-                   'BootWatchdogPolicy.c BootDiagExport.c WifiFirmware.c BluetoothFirmware.c '
-                   'SourceStorage.cpp SourceRootPolicies.cpp SourceRootBinding.cpp BootLatencyTrace.c '
-                   'LegacyDisplayProbe.cpp KeyStoreProbe.cpp SoftwareAesProbe.cpp '
-                   'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
-                   'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
-                   'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
-                   'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
-                   'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split():
+    package_sources = ('BootLog.c BootReset.c BootProcessProbe.c BootUiTraceProbe.c BootProcessWorker.c '
+                       'BootWatchdogPolicy.c BootDiagExport.c WifiFirmware.c BluetoothFirmware.c '
+                       'SourceStorage.cpp SourceRootPolicies.cpp SourceRootBinding.cpp BootLatencyTrace.c '
+                       'LegacyDisplayProbe.cpp KeyStoreProbe.cpp SoftwareAesProbe.cpp '
+                       'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
+                       'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
+                       'ShengPowerPolicy.cpp ShengPowerPolicy.h '
+                       'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
+                       'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
+                       'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split()
+    for source in package_sources:
         require((DEVICE / 'package' / source).is_file(), f'Missing package input {source}')
     for rel in ('drivers/QcomDwc3/QcomDwc3.cpp', 'drivers/QcomDwc3/QcomEusb2Phy.h',
                 'scripts/legacy-display-26C5035r.json', 'scripts/software-aes-26C5035r.json',
@@ -96,7 +98,7 @@ def main():
     require(len(anchors) == 1 and len(sizes) == 3, 'Expected three windows with one owner')
     layout = runpy.run_path(str(DEVICE / 'scripts/build-root-storage.py'))['check_layout']
     total = layout(board, sizes, board['payload']['runtime']['data_gib'])
-    print(f'PASS: {len(steps)} archive steps, 38 package sources, cmdline {len(cmdline)}B, 3 policies, root bytes {total}')
+    print(f'PASS: {len(steps)} archive steps, {len(package_sources)} package sources, cmdline {len(cmdline)}B, 3 policies, root bytes {total}')
 
 
 if __name__ == '__main__':

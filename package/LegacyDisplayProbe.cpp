@@ -527,6 +527,7 @@ void native_legacy_display_probe(void) {
 }
 void native_legacy_display_late_probe(void);
 extern "C" void native_keystore_probe(void);
+extern "C" void sheng_power_policy_probe(void);
 extern "C" void sheng_cpufreq_probe(void);
 extern "C" void sheng_thermal_probe(void);
 extern "C" void sheng_thermal_level_probe(void);
@@ -620,6 +621,7 @@ void native_legacy_display_late_probe(void) {
     sheng_software_aes_probe();
 #endif
     native_keystore_probe();
+    sheng_power_policy_probe();
     sheng_cpufreq_probe();
     sheng_thermal_probe();
     sheng_thermal_level_probe();

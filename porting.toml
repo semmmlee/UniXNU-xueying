@@ -84,11 +84,11 @@ paths = ["package/*Display*", "package/*Framebuffer*", "package/*Backlight*", "s
 inputs = ["Unfolded inner display: 2440x2268 @ 120 Hz, MDSS/MDP 0x0AE00000 (hw 0x90000001), dual VIG0 (+0x5000) + VIG1 (+0x7000) pipes, CTL0 (+0x16000), ABL framebuffer SRC0_ADDR 0xB8000000 (stride 9760, 0x02B00000), apps_smmu stream 0x1C00 (CB4), ~426 dpi (7.82 inch)."]
 configuration = ["CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y; build-gop-legacy-display-27.py binds NativeLegacyDisplay and NativeGOPPresenter against legacy-display-26C5035r.json; kernel_args use offline-legacy-gop=1, offline-legacy-cpu-present=1, offline-legacy-unit-scale=2, fb-bgra=1, vsync=60, vsync-fixed=1, gop-hw-vblank=0."]
 procedure = ["Boot with the phone unfolded so ABL initializes the inner panel.", "Verify WindowServer starts and renders macOS 27.3 desktop at 2x HiDPI (1220x1134 logical points on 2440x2268 GOP) without vc-text overwrite."]
-findings = ["Inner panel uses dual-pipe split (two 1220 px halves) with stride 9760 bytes (2440 * 4). Reading unmapped MDP blocks outside the stock DT can hard-hang the SoC.", "Wave-1 build (de9b588) passed WindowServer launch and showed the native macOS 27.3 graphical boot progress bar on the unfolded 2440x2268 inner screen.", "Wave-2 keeps LegacyDisplayProbe.cpp (426 dpi) and adds gpu-power=9, gpu-metal=1, fb-gpu=1, gpu-addon=1 plus CPUFreq/Wi-Fi/BT probe calls."]
+findings = ["Inner panel uses dual-pipe split (two 1220 px halves) with stride 9760 bytes (2440 * 4). Reading unmapped MDP blocks outside the stock DT can hard-hang the SoC.", "Wave-1 build (de9b588) passed WindowServer launch and showed the native macOS 27.3 graphical boot progress bar on the unfolded 2440x2268 inner screen.", "Wave-2 keeps LegacyDisplayProbe.cpp (426 dpi), compiles ShengPowerPolicy.cpp with a weak fallback for sheng_backlight_policy_refresh, probes sheng_power_policy_probe() in late_probe, and adds gpu-power=9, gpu-metal=1, fb-gpu=1, gpu-addon=1 plus CPUFreq/Wi-Fi/BT probe calls."]
 completion = ["UEFI menu and XNU verbose console render cleanly on the unfolded inner panel at 2440x2268, followed by userland scanout and DCS 0x51 brightness control."]
 limits = ["No DPU direct scanout or DCS 0x51 backlight control yet; single unfolded inner display only."]
 next_action = ["Build Wave-2 on the M4 Mac and verify GPU-accelerated desktop rendering."]
-evidence = [{ kind = "source", reference = "scripts/build-gop-legacy-display-27.py", result = "Wave-2 builder includes CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT, AES, en0, and safe USB 2.0 HS." }, { kind = "source", reference = "package/LegacyDisplayProbe.cpp", result = "Wave-2 probes wired in late_probe." }]
+evidence = [{ kind = "source", reference = "scripts/build-gop-legacy-display-27.py", result = "Wave-2 builder includes ShengPowerPolicy (with weak sheng_backlight_policy_refresh fallback), CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT, AES, en0, and safe USB 2.0 HS." }, { kind = "source", reference = "package/LegacyDisplayProbe.cpp", result = "Wave-2 probes including sheng_power_policy_probe() wired in late_probe." }]
 
 [[area]]
 id = "input"
@@ -168,11 +168,11 @@ paths = ["package/*Battery*", "package/*Power*", "scripts/*power*", "scripts/*ba
 inputs = ["Dual ZY0602 fuel gauges, PMIC/RPMh rails, USB-C PD charging, EPSS CPU frequency scaling."]
 configuration = ["board.toml [adt.defaults.u32] sets sleep-disabled = 1 until power management is implemented."]
 procedure = ["Keep sleep-disabled = 1 during bring-up; read battery telemetry after ADSP/SMEM/GLINK bring-up."]
-findings = ["OnePlus Open uses dual ZY0602 battery fuel gauges (unlike single-gauge straight phones).", "ShengPowerPolicy.h and ShengPowerBus.h are staged for Wave-2 Wi-Fi/CPUFreq/GPU probes. Suspend remains disabled."]
+findings = ["OnePlus Open uses dual ZY0602 battery fuel gauges (unlike single-gauge straight phones).", "Added ShengPowerPolicy.cpp defining sheng_power_mode and IOPMrootDomain PM settings for Wave-2 CpuFreq/GpuPower/WifiNet probes; suspend remains disabled."]
 completion = ["Accurate combined battery percentage, voltage, current, and safe thermal/charging behavior."]
 limits = ["Power management and sleep are disabled during initial bring-up."]
 next_action = ["Keep sleep disabled through Stage-A and Stage-B bring-up."]
-evidence = []
+evidence = [{ kind = "source", reference = "package/ShengPowerPolicy.cpp", result = "Provides sheng_power_mode and IOPMrootDomain PM settings controller for Wave-2 kernel link." }]
 
 [[area]]
 id = "video"
@@ -210,11 +210,11 @@ paths = ["scripts/package.sh", "package/Kit.toml", "patches/**", "scripts/check-
 inputs = ["UniXNU scripts/package.sh template, XnuPrelink kit, XNU 12377 device patch series, and board kit metadata."]
 configuration = ["board.toml [package] unixnu = ../UniXNU, [package.defconfig] maps ipados-27.0.1-24A446 to xueying_ipados27_defconfig."]
 procedure = ["Run scripts/package.sh --dry-run --os 27 --page-size 16k --gpu-backend native on a Linux or macOS host with Python 3.11+."]
-findings = ["scripts/package.sh is copied verbatim from UniXNU/templates/package.sh as required by UniXNU packaging rules.", "A Linux job checks the macOS package inputs before requesting the macOS host. The separate root disk stays local.", "Wave-1 build (de9b588) passed all arm64e PAC vtable checks and rendered the native macOS 27.3 graphical boot progress bar on hardware via WindowServer.", "Wave-2 updates build-gop-legacy-display-27.py and build-adreno740-kits.py to include Adreno 740 GMU/SQE/ZAP/NativeMetal, EPSS CPUFreq/Thermal/BoardClock, Ath12kWifi, and QcaBluetooth, and expands scripts/check-package.py accordingly."]
+findings = ["scripts/package.sh is copied verbatim from UniXNU/templates/package.sh as required by UniXNU packaging rules.", "A Linux job checks the macOS package inputs before requesting the macOS host. The separate root disk stays local.", "Wave-1 build (de9b588) passed all arm64e PAC vtable checks and rendered the native macOS 27.3 graphical boot progress bar on hardware via WindowServer.", "Wave-2 updates build-gop-legacy-display-27.py and build-adreno740-kits.py to include ShengPowerPolicy, Adreno 740 GMU/SQE/ZAP/NativeMetal, EPSS CPUFreq/Thermal/BoardClock, Ath12kWifi, and QcaBluetooth, and expands scripts/check-package.py to verify ShengPowerPolicy.{cpp,h} with dynamic source count."]
 completion = ["Dry-run resolves paths and defconfig cleanly; full build produces kernel.macho, payload.img, and boot.img."]
-limits = ["Wave-2 changes have passed static checks on Windows and await rebuild on the rented M4 Mac with private XUEYING_GPU_ZAP."]
-next_action = ["Transfer a740_zap.mbn to M4 Mac, pull origin/main, rebuild Wave-2 reusing data.dbr, and test fastboot boot."]
-evidence = [{ kind = "source", reference = "scripts/build-gop-legacy-display-27.py", result = "Wave-2 builder includes CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT, AES, en0, and safe USB 2.0 HS." }, { kind = "source", reference = "scripts/check-package.py", result = "Expanded preflight checks for all 38 package sources, Wave-2 scripts/manifests, archive ordering, and <= 1000B cmdline." }]
+limits = ["Wave-2 changes have passed static checks on Windows and await incremental rebuild on the rented M4 Mac with private XUEYING_GPU_ZAP."]
+next_action = ["Pull origin/main on the M4 Mac, run incremental Wave-2 rebuild reusing UniXNU/out/, and test fastboot boot."]
+evidence = [{ kind = "source", reference = "scripts/build-gop-legacy-display-27.py", result = "Wave-2 builder includes ShengPowerPolicy (with weak sheng_backlight_policy_refresh fallback), CPUFreq, Thermal, BoardClock, GPU, Wi-Fi, BT, AES, en0, and safe USB 2.0 HS." }, { kind = "source", reference = "scripts/check-package.py", result = "Expanded preflight checks for ShengPowerPolicy.{cpp,h}, dynamic package source count, Wave-2 scripts/manifests, archive ordering, and <= 1000B cmdline." }]
 
 [[area]]
 id = "diagnostics"

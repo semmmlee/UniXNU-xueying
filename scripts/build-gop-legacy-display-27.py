@@ -447,6 +447,7 @@ XUEYING_OPT int native_ufs_extra_fault(uint32_t *) {return -1;}
 XUEYING_OPT volatile uint32_t native_ufs_extra_atos[8];
 XUEYING_OPT volatile uint32_t native_ufs_extra_iova;
 XUEYING_OPT volatile uint32_t native_ufs_extra_bytes;
+XUEYING_OPT void sheng_backlight_policy_refresh(void) {}
 #undef XUEYING_OPT
 }
 ''')
@@ -479,6 +480,7 @@ require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory (
 soc = ROOT / 'kits/Sm8550Platform'
 
 for stem, extra in [
+    ('ShengPowerPolicy', ()),
     ('CpuFreqProbe', ()),
     ('ThermalProbe', ()),
     ('BoardClock', ()),
@@ -813,6 +815,7 @@ sources = [
     KITS / 'AksDiagExport.h',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreIdentityFile.h',
+    KITS / 'ShengPowerPolicy.cpp', KITS / 'ShengPowerPolicy.h',
     KITS / 'CpuFreqProbe.cpp', KITS / 'CpuFreqSnapshot.h',
     KITS / 'ThermalProbe.cpp', KITS / 'ThermalProbe.h', KITS / 'ThermalPolicy.h',
     KITS / 'ThermalLevel.cpp', KITS / 'ThermalLevel.h',
