@@ -21,10 +21,14 @@
 // after 4 windows in a row that asked for less. Levels stay between `cpufreq-min=<MHz>` (default 0) and mode 3's highest
 // non-turbo level (or the cap). The XNU CPU numbers follow the DTS cpu order: cpus 0-2 are the A510 cores (domain 0, the E cluster),
 // cpus 3-6 the A715/A710 cores (domain 1), cpu 7 the X3 (domain 2).
-// Touch boost: when the touch report count moves, the P domains (1, 2) hold their highest allowed level until
-// `cpufreq-boost-ms=<ms>` (default 1000, 0 = off) after the last report, so an app launch or a scroll starts at full speed
-// instead of ramping by 1.25x per window. Outside a boost the P domains stop at the lowest level at or above half their highest
-// one, and go lower only after 12 windows in a row under 10 % busy.
+// Touch boost: when the HID report count moves, the P domains (1, 2) hold their highest allowed level, so an app launch
+// or a scroll starts at full speed instead of ramping by 1.25x per window. `cpufreq-boost-ms=<ms>` (default 1000, 0 = off)
+// sets the full window. Wave 4.7: in normal mode the first report after idle and every report in an unbroken touch stream
+// keep that full window; a discrete re-activation after a quiet gap (>32 ms while a boost is still armed, as in successive
+// typing taps) renews only `cpufreq-hid-renew-ms=<ms>` (default 300; 0 disables). An explicit cpufreq-boost-ms restores
+// the legacy full window for every report. Low-power/gentle boosts remain capped at 200 ms; panel-off stays disabled.
+// Outside a boost the P domains stop at the lowest level at or above half their highest one, and go lower only after 12
+// windows in a row under 10 % busy.
 // Frame floor: GPU submits (NativeAdreno's submit count) in 2 of the last 4 windows keep every domain at or above
 // `cpufreq-frame-pct=<n>` (default 60) % of its highest level for `cpufreq-frame-ms=<ms>` (default 300, 0 = off), the E
 // domain included: the render server also runs on the A510 cores (i566 profile: 23 % of backboardd's samples on cpus 0-2) and they
@@ -292,7 +296,8 @@ struct Levels {
 Levels gLevels[3];
 uint32_t gFloorKHz;
 uint32_t gEFloorKHz = 768000;
-unsigned gBoostMs, gFrameMs, gFramePct, gFramePctP, gFramePctPrime;
+unsigned gBoostMs, gHidRenewMs = SHENG_CPUFREQ_HID_RENEW_DEFAULT_MS, gFrameMs, gFramePct, gFramePctP, gFramePctPrime;
+bool gBoostMsExplicit;
 bool gHidBoost = true;
 bool gD0HidBoost = true;
 bool gGameKneeEnabled = true;
@@ -915,13 +920,22 @@ void governorThread(void *, wait_result_t) {
     uint64_t l3DownNs = 0;
     sheng_cpufreq_l3_idle_state l3IdleSt = {};
     bool l3Ready = false;
-    uint64_t boostAbs = 0, gentleBoostAbs = 0, boostEnd = 0;
+    uint64_t boostAbs = 0, gentleBoostAbs = 0, renewalAbs = 0, renewalGapAbs = 0;
     nanoseconds_to_absolutetime((uint64_t)gBoostMs * 1000000, &boostAbs);
     const unsigned gentleMs = gBoostMs > SHENG_CPUFREQ_LPM_HID_MAX_MS ? SHENG_CPUFREQ_LPM_HID_MAX_MS : gBoostMs;
     nanoseconds_to_absolutetime((uint64_t)gentleMs * 1000000, &gentleBoostAbs);
+    nanoseconds_to_absolutetime((uint64_t)gHidRenewMs * 1000000, &renewalAbs);
+    nanoseconds_to_absolutetime((uint64_t)SHENG_CPUFREQ_HID_RENEW_GAP_MS * 1000000, &renewalGapAbs);
+    const sheng_cpufreq_hid_boost_config hidBoostCfg = {
+        boostAbs, gentleBoostAbs, renewalAbs, renewalGapAbs, static_cast<uint8_t>(gBoostMsExplicit ? 1u : 0u)
+    };
+    sheng_cpufreq_hid_boost_state hidBoostSt = {};
     // Touch reports (native_hid_input_events[6]), plus when cpufreq-hid-boost=1 (default): hardware/home button HID
-    // events ([4], [5]; strictly excluding [3] which is NativeHidInput's 1 s periodic idle tick) and keyboard/touchpad
-    // pointer/mouse/scroll HID input reports (native_keyboard_hid_stats[1] from KeyboardCover.cpp).
+    // events ([4], [5]; strictly excluding [3] which is NativeHidInput's 1 s periodic idle tick) and a keyboard/touchpad
+    // report count (native_keyboard_hid_stats[1]) when an optional provider is linked. Baseline c6ac2ee has only the
+    // generated zero weak fallback for that array; NativeHidInput has no producer for it, so the on-screen keyboard's
+    // touches and drag/scroll touches all increment [6]. The renewal policy in CpuFreqSnapshot.h therefore scopes itself
+    // to discrete re-activations after a quiet gap rather than claiming semantic keyboard/touch classification.
     auto hidActivity = [&]() -> uint32_t {
         uint32_t count = &native_hid_input_events ? native_hid_input_events[6] : 0;
         if (gHidBoost) {
@@ -977,6 +991,8 @@ void governorThread(void *, wait_result_t) {
                 memHiStreak = 0u;
                 brightQuiet = false;
                 l3IdleSt = {};
+                hidBoostSt.short_renewal = 0u;
+                hidBoostSt.have_report = 0u;
                 goldShedSt = {};
                 renderWorkloadSt = {};
                 gameKneeSt = {};
@@ -1036,11 +1052,10 @@ void governorThread(void *, wait_result_t) {
         const uint32_t nowHid = hidActivity();
         if (nowHid != hidCount) {
             hidCount = nowHid;
-            const uint64_t hidSpan = policy.hid_boost_mode == SHENG_CPUFREQ_HID_FULL ? boostAbs : gentleBoostAbs;
-            if (policy.hid_boost_mode != SHENG_CPUFREQ_HID_NONE && hidSpan) {
-                if (t >= boostEnd) native_cpufreq_boosts = native_cpufreq_boosts + 1;
-                boostEnd = t + hidSpan;
-            }
+            const bool wasBoosted = t < hidBoostSt.boost_end;
+            const uint64_t hidSpan = sheng_cpufreq_hid_boost_report(
+                &hidBoostSt, &hidBoostCfg, t, static_cast<uint8_t>(policy.hid_boost_mode));
+            if (hidSpan && !wasBoosted) native_cpufreq_boosts = native_cpufreq_boosts + 1;
         }
         if (frameAbs && (&native_adreno_submit_count || &native_adreno_method_stats)) {
             const uint32_t now = gpuSubmitCount();
@@ -1058,7 +1073,7 @@ void governorThread(void *, wait_result_t) {
         }
         const bool framing = policy.allow_framing != 0 && t < frameEnd;
         if (framing) native_cpufreq_frame[1] = native_cpufreq_frame[1] + 1;
-        const bool boost = policy.hid_boost_mode != SHENG_CPUFREQ_HID_NONE && t < boostEnd;
+        const bool boost = policy.hid_boost_mode != SHENG_CPUFREQ_HID_NONE && t < hidBoostSt.boost_end;
         active = framing || boost;
         uint64_t busy[3] = {};   // per mille of the busiest CPU
         uint32_t cpuBusy[kCpus] = {};
@@ -1624,13 +1639,15 @@ extern "C" int sheng_cpufreq_bright_save_control(int set, int value) {
 }
 
 extern "C" void sheng_cpufreq_probe(void) {
-    unsigned mode = 0, capMHz = 0, minMHz = 0, eMinMHz = 768, boostMs = 1000, frameMs = 300, framePct = 60, primeFramePct = 100, hidBoost = 1;
+    unsigned mode = 0, capMHz = 0, minMHz = 0, eMinMHz = 768, boostMs = 1000, hidRenewMs = SHENG_CPUFREQ_HID_RENEW_DEFAULT_MS, frameMs = 300, framePct = 60, primeFramePct = 100, hidBoost = 1;
     unsigned boostEn = 0, boostMaxC = 95, boostResumeC = 0, memBcmEn = 1, thermalLegacy = 0, eShedEn = 1, goldShedEn = 1, d2ShedTurbo = 0;
     PE_parse_boot_argn("cpufreq", &mode, sizeof(mode));
     PE_parse_boot_argn("cpufreq-cap", &capMHz, sizeof(capMHz));
     PE_parse_boot_argn("cpufreq-min", &minMHz, sizeof(minMHz));
     PE_parse_boot_argn("cpufreq-e-min", &eMinMHz, sizeof(eMinMHz));
-    PE_parse_boot_argn("cpufreq-boost-ms", &boostMs, sizeof(boostMs));
+    gBoostMsExplicit = PE_parse_boot_argn("cpufreq-boost-ms", &boostMs, sizeof(boostMs));
+    PE_parse_boot_argn("cpufreq-hid-renew-ms", &hidRenewMs, sizeof(hidRenewMs));
+    gHidRenewMs = hidRenewMs;
     PE_parse_boot_argn("cpufreq-hid-boost", &hidBoost, sizeof(hidBoost));
     gHidBoost = (hidBoost != 0);
     unsigned d0HidBoost = 1;

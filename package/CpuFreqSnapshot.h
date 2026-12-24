@@ -34,6 +34,8 @@ enum {
     SHENG_CPUFREQ_PANEL_OFF_D2_MAX_KHZ = 1500000u,
     SHENG_CPUFREQ_LPM_HID_MAX_MS = 200u,
     SHENG_CPUFREQ_LPM_HID_PCT = 60u,
+    SHENG_CPUFREQ_HID_RENEW_DEFAULT_MS = 300u,
+    SHENG_CPUFREQ_HID_RENEW_GAP_MS = 32u,
     SHENG_CPUFREQ_PANEL_PARK_OFF = 0u,
     SHENG_CPUFREQ_PANEL_PARK_ECORES = 1u,
     SHENG_CPUFREQ_PANEL_PARK_BOOT = 2u,
@@ -277,6 +279,83 @@ static inline sheng_cpufreq_policy sheng_cpufreq_compute_policy(
     return sheng_cpufreq_compute_policy_ex(
         power_mode, panel_off, thermal_level,
         base_frame_e, base_frame_p, base_frame_prime, 1u);
+}
+
+/*
+ * Wave 4.7 HID boost renewal policy.
+ *
+ * The governor observes one aggregate HID counter: SPI touch reports (including touches on the
+ * on-screen keyboard), plus hardware buttons and any provided keyboard/touchpad report counter.
+ * It cannot tell a typing tap from a drag or scroll semantically. Keep the original full boost
+ * for the first report after idle and for every report in an unbroken stream (inter-report gap
+ * below renewal_gap), so a steady drag/scroll keeps the legacy full tail after release.
+ *
+ * Once a new report arrives after a quiet gap while the previous boost is still active, treat it
+ * as a discrete re-activation (a key tap, button press or similarly separated tap). Renew that
+ * report and the rest of its immediate burst with renewal_span (default 300 ms) instead of
+ * extending a fresh full_span every time. This limits a typing run to 300 ms after its last tap.
+ * A fresh report after the short window expires is again a first input and gets full_span.
+ * Setting renewal_span to zero, or supplying an explicit cpufreq-boost-ms override, keeps the
+ * legacy full_span for every report (runtime A/B and rollback without rebuilding).
+ * Low-power/thermal-gentle mode always uses gentle_span; disabled (panel-off/thermal-off) mode
+ * never arms or extends a boost. Those paths and all load/turbo/thermal votes are unchanged.
+ *
+ * Spans and timestamps use the same monotonic units as the caller (governor uses mach absolute
+ * time; the host test uses milliseconds).
+ */
+typedef struct {
+    uint64_t boost_end;       /* end of the currently armed HID boost, in caller time units */
+    uint64_t last_report;     /* time of the previous processed report */
+    uint8_t  short_renewal;   /* this unbroken burst is using the short renewal window */
+    uint8_t  have_report;     /* last_report is valid for the current full-boost burst */
+} sheng_cpufreq_hid_boost_state;
+
+typedef struct {
+    uint64_t full_span;       /* normal-mode cpufreq-boost-ms window */
+    uint64_t gentle_span;     /* low-power/gentle window, capped at 200 ms by the caller */
+    uint64_t renewal_span;    /* default 300 ms; zero disables adaptive renewal */
+    uint64_t renewal_gap;     /* default 32 ms; minimum quiet gap that starts a short burst */
+    uint8_t  full_override;   /* explicit cpufreq-boost-ms: retain legacy full window every report */
+} sheng_cpufreq_hid_boost_config;
+
+static inline uint64_t sheng_cpufreq_hid_boost_report(
+    sheng_cpufreq_hid_boost_state *state,
+    const sheng_cpufreq_hid_boost_config *config,
+    uint64_t now,
+    uint8_t hid_boost_mode)
+{
+    if (!state || !config) return 0u;
+    if (hid_boost_mode == SHENG_CPUFREQ_HID_NONE) {
+        state->short_renewal = 0u;
+        state->have_report = 0u;
+        return 0u;
+    }
+    if (hid_boost_mode == SHENG_CPUFREQ_HID_GENTLE) {
+        if (!config->gentle_span) return 0u;
+        state->boost_end = now + config->gentle_span;
+        state->short_renewal = 0u;
+        state->have_report = 0u;
+        return config->gentle_span;
+    }
+    if (hid_boost_mode != SHENG_CPUFREQ_HID_FULL || !config->full_span) return 0u;
+
+    const int active = now < state->boost_end;
+    int short_renewal = 0;
+    if (!config->full_override && config->renewal_span > 0u &&
+        config->renewal_span < config->full_span && config->renewal_gap > 0u && active) {
+        if (state->short_renewal) {
+            short_renewal = 1;
+        } else if (state->have_report && now >= state->last_report &&
+                   now - state->last_report >= config->renewal_gap) {
+            short_renewal = 1;
+        }
+    }
+    const uint64_t span = short_renewal ? config->renewal_span : config->full_span;
+    state->boost_end = now + span;
+    state->last_report = now;
+    state->short_renewal = short_renewal ? 1u : 0u;
+    state->have_report = 1u;
+    return span;
 }
 
 /* Lowest safe OPP index for domain d during sleep quiesce or ceiling enforcement, respecting d0 E-floor. */
