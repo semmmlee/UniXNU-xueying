@@ -163,17 +163,17 @@ int main() {
     }
     puts("PASS Open volume chord and release");
     OpenCooling c;
-    assert(c.cpuKHz() == 2496000u && c.cpuKHz(0) == 1555000u && c.cpuKHz(1) == 2496000u && c.cpuKHz(2) == 2496000u);
-    for (unsigned i = 1; i <= 8; ++i) assert(c.gpuLevel(i) == (i < 5u ? i : 5u));
+    assert(c.cpuKHz() == 2496000u && c.cpuKHz(0) == 1555000u && c.cpuKHz(1) == 2496000u && c.cpuKHz(2) == 2956000u);
+    for (unsigned i = 1; i <= 8; ++i) assert(c.gpuLevel(i) == (i < 6u ? i : 6u));
     c.update(75999, true);
-    assert(!c.tier && c.cpuKHz() == 2496000u && c.gpuLevel(8) == 5);
+    assert(!c.tier && c.cpuKHz() == 2496000u && c.cpuKHz(2) == 2956000u && c.gpuLevel(8) == 6);
     c.update(76000, true);
     assert(c.tier == 1 && c.cpuKHz() == 2054000u && c.cpuKHz(0) == 1555000u && c.cpuKHz(1) == 2054000u && c.cpuKHz(2) == 2054000u);
     for (unsigned i = 1; i <= 8; ++i) assert(c.gpuLevel(i) == (i < 4u ? i : 4u));
     c.update(70000, true);
     assert(c.tier == 1);
     c.update(69999, true);
-    assert(!c.tier && c.cpuKHz() == 2496000u && c.gpuLevel(8) == 5);
+    assert(!c.tier && c.cpuKHz() == 2496000u && c.cpuKHz(2) == 2956000u && c.gpuLevel(8) == 6);
     c.update(82999, true);
     assert(c.tier == 1 && c.gpuLevel(8) == 4);
     c.update(83000, true);
@@ -201,18 +201,20 @@ int main() {
     c.update(70000, true);
     assert(c.tier == 1);
     c.update(69999, true);
-    assert(!c.tier && c.cpuKHz() == 2496000u && c.gpuLevel(8) == 5);
+    assert(!c.tier && c.cpuKHz() == 2496000u && c.cpuKHz(2) == 2956000u && c.gpuLevel(8) == 6);
     c.update(0, false);
     assert(c.tier == 2 && c.cpuKHz() == 1670000u && c.cpuKHz(0) == 1555000u && c.gpuLevel(8) == 3 && c.gpuLevel(1) == 1);
     for (int mc = 25000; mc <= 110000; mc += 100) {
         c.update(mc, true);
         const unsigned cpu[4] = {2496000u, 2054000u, 1670000u, 1210000u};
-        const unsigned gpu[4] = {5u, 4u, 3u, 1u};
+        const unsigned d0[4] = {1555000u, 1555000u, 1555000u, 1210000u};
+        const unsigned d1[4] = {2496000u, 2054000u, 1670000u, 1210000u};
+        const unsigned d2[4] = {2956000u, 2054000u, 1670000u, 1210000u};
+        const unsigned gpu[4] = {6u, 4u, 3u, 1u};
         assert(c.cpuKHz() == cpu[c.tier]);
-        assert(c.cpuKHz(0) == (cpu[c.tier] < 1555000u ? cpu[c.tier] : 1555000u));
-        assert(c.cpuKHz(1) == cpu[c.tier] && c.cpuKHz(2) == cpu[c.tier]);
+        assert(c.cpuKHz(0) == d0[c.tier] && c.cpuKHz(1) == d1[c.tier] && c.cpuKHz(2) == d2[c.tier]);
         for (unsigned i = 1; i <= 8; ++i) {
-            assert(c.gpuLevel(i) <= i && c.gpuLevel(i) <= 5 && c.gpuLevel(i) >= 1);
+            assert(c.gpuLevel(i) <= i && c.gpuLevel(i) <= 6 && c.gpuLevel(i) >= 1);
             assert(c.gpuLevel(i) == (i < gpu[c.tier] ? i : gpu[c.tier]));
         }
     }

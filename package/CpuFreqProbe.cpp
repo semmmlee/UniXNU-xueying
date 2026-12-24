@@ -1723,7 +1723,7 @@ extern "C" void sheng_cpufreq_probe(void) {
     for (unsigned d = 0; d < SHENG_CPUFREQ_LUT_DOMAINS; ++d)
         gRawLutSnapshot.domain[d].duplicate_frequency_index = SHENG_CPUFREQ_LUT_NO_DUPLICATE_INDEX;
     native_cpufreq_stage = 1;
-    gCapKHz = capMHz && capMHz < 2496u ? capMHz * 1000u : 2496000u;
+    gCapKHz = capMHz && capMHz < 2956u ? capMHz * 1000u : 2956000u;
     for (unsigned d = 0; d < 3; ++d) mapWindow(gDomain[d], kDomainBase[d]);
     mapWindow(gL3, kL3Base);
     if (mode >= 4) initMemBcm();

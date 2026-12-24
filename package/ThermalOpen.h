@@ -19,14 +19,18 @@ struct OpenCooling {
     }
     // d0 is the 3x Cortex-A510 cluster. Keep it at 1555 MHz so the shared
     // power budget stays available to d1 (A715/A710) and d2 (Cortex-X3).
+    // At tier 0 only, let the single X3 core use a 2956 MHz ceiling while
+    // d1 stays at 2496 MHz; hotter tiers fall back to the shared ceilings.
     unsigned cpuKHz(unsigned domain) const {
         const unsigned cap = cpuKHz();
-        return domain == 0u && cap > 1555000u ? 1555000u : cap;
+        if (domain == 0u && cap > 1555000u) return 1555000u;
+        if (domain == 2u && tier == 0u && cap < 2956000u) return 2956000u;
+        return cap;
     }
     unsigned gpuLevel(unsigned requested) const {
-        // The hottest tier goes straight to L1 as a hard thermal stop; the
-        // normal tiers move from L4/L3/L2 up to L5/L4/L3.
-        const unsigned maxLevel = tier == 3u ? 1u : 5u - tier;
+        // Cool tier 0 may use L6 (550 MHz); hotter tiers retain L4/L3 and
+        // the hottest tier goes straight to L1 as a hard thermal stop.
+        const unsigned maxLevel = tier == 0u ? 6u : tier == 1u ? 4u : tier == 2u ? 3u : 1u;
         return requested < maxLevel ? requested : maxLevel;
     }
 };
