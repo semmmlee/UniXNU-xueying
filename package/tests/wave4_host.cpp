@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../Wave4Policy.h"
 #include "../ButtonChord.h"
+#include "../ThermalOpen.h"
 #include "../XueyingAudio.h"
 #include "../ShengDpCore.h"
 #include "../../drivers/QcomDwc3/QcomUcsi.h"
@@ -155,7 +156,39 @@ int main() {
         assert(keys.apply(0) == 0 && keys.apply(12) == 16);
         assert(keys.apply(2) == 2 && keys.apply(0) == 0);
     }
+    for (unsigned i = 1; i <= 4; ++i) {
+        const auto key = OpenShortcut::report(i);
+        assert(key.mods == (i == 4 ? 0 : 12));
+        assert(key.key == (i == 2 ? 62 : 0));
+    }
     puts("PASS Open volume chord and release");
+    OpenCooling c;
+    assert(c.cpuKHz() == 1728000 && c.gpuLevel(8) == 4);
+    c.update(70000, true);
+    assert(c.cpuKHz() == 1440000 && c.gpuLevel(8) == 3);
+    c.update(78000, true);
+    assert(c.cpuKHz() == 1200000 && c.gpuLevel(8) == 2);
+    c.update(85000, true);
+    assert(c.cpuKHz() == 960000 && c.gpuLevel(8) == 1);
+    c.update(0, false);
+    assert(c.tier == 3);
+    c.update(79000, true);
+    assert(c.tier == 3);
+    c.update(78999, true);
+    assert(c.tier == 2);
+    c.update(71999, true);
+    assert(c.tier == 1);
+    c.update(63999, true);
+    assert(!c.tier && c.gpuLevel(1) == 1);
+    c.update(0, false);
+    assert(c.tier == 2);
+    for (int mc = 25000; mc <= 110000; mc += 100) {
+        c.update(mc, true);
+        for (unsigned i = 1; i <= 8; ++i) {
+            assert(c.gpuLevel(i) <= i && c.gpuLevel(i) <= 4 && c.gpuLevel(i) >= 1);
+        }
+    }
+    puts("PASS Open thermal ceilings, hysteresis and stale sensors");
     protocol();
     openPort();
     xueying_audio::Period pcm = {};

@@ -73,7 +73,7 @@ def nm(path, mode):
 def stage_keyboard(original, out):
     # Keep the pinned component and IOHIDDevice ABI untouched. Only the
     # generated macOS copy consumes the board's bit 4 shortcut pulse.
-    text = original.read_text()
+    text = '#include "ButtonChord.h"\n' + original.read_text()
     anchor = '        native_hid_input_observed(4,result);'
     start = text.index('    static IOReturn buttonsAction(')
     end = text.index('    }', start)
@@ -81,15 +81,30 @@ def stage_keyboard(original, out):
         raise SystemExit('Unexpected NativeHidInput buttons/keyboard API')
     hook = '''
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-        if ((uintptr_t(mask) & 0x10u) && !self->touchOnly && !self->powerKeyOnly) {
-            // Already on the input work loop. Report 1, left Option + Command + F5.
-            PenShortcutPayload shortcut{0x0c, 0x3e};
-            IOReturn rc = shortcutAction(self, &shortcut, nullptr, nullptr, nullptr);
-            IOLog("xueying accessibility shortcut rc=%x\\n", (unsigned)rc);
+        const unsigned phase = (uintptr_t(mask) >> 4) & 15u;
+        if (phase && phase <= 4 && !self->touchOnly && !self->powerKeyOnly) {
+            const OpenShortcut sc = OpenShortcut::report(phase);
+            unsigned char keys[]={1,sc.mods,0,sc.key,0,0,0,0,0};
+            auto *kb=IOBufferMemoryDescriptor::withBytes(keys,sizeof keys,kIODirectionNone);
+            IOReturn rc=kb?self->submitReport(kb):kIOReturnNoMemory;
+            OSSafeReleaseNULL(kb);
+            IOLog("xueying accessibility phase=%u rc=%x\\n",phase,(unsigned)rc);
         }
 #endif'''
+    touch_anchor = '        touchEnabled=PE_parse_boot_argn("touch-hid",&touch,sizeof(touch)) && touch==1;'
+    if text.count(touch_anchor) != 1:
+        raise SystemExit('Unexpected NativeHidInput touch-hid anchor')
+    touch_hook = '''#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+        unsigned split=1;
+        PE_parse_boot_argn("touch-split",&split,sizeof(split));
+        touchEnabled=(split!=1) && PE_parse_boot_argn("touch-hid",&touch,sizeof(touch)) && touch==1;
+#else
+        touchEnabled=PE_parse_boot_argn("touch-hid",&touch,sizeof(touch)) && touch==1;
+#endif'''
+    patched = text[:start] + text[start:].replace(anchor, anchor + hook, 1)
+    patched = patched.replace(touch_anchor, touch_hook, 1)
     copy = out / original.name
-    copy.write_text(text[:start] + text[start:].replace(anchor, anchor + hook, 1))
+    copy.write_text(patched)
     return copy
 
 
@@ -155,7 +170,7 @@ def main():
 
     hid_source = stage_keyboard(hid_cpp, out) if os_profile.get('target') == 'macosx' else hid_cpp
     components = {
-        'ShengHidInput': [(hid_source, ['-DNATIVE_HID_SOURCE_API=1', '-I', str(hid_cpp.parent)])],
+        'ShengHidInput': [(hid_source, ['-DNATIVE_HID_SOURCE_API=1', '-I', str(hid_cpp.parent), '-I', str(device / 'package')])],
         'ShengInputTransport': [
             (device / 'package/TouchProbe.cpp', ['-I', str(geni_spi_c.parent), '-I', str(device / 'package')]),
             (device / 'package/ButtonProbe.cpp', ['-I', str(device / 'package')]),

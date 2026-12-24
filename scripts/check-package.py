@@ -49,7 +49,7 @@ def main():
                        'ShengPowerPolicy.cpp ShengPowerPolicy.h '
                        'HidInputProbe.cpp ButtonProbe.cpp ButtonChord.h ShengSleep.h '
                        'TouchBoard.h TouchProbe.cpp GoodixGt9966.c GoodixGt9966.h '
-                       'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
+                       'CpuFreqProbe.cpp ThermalOpen.h ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
                        'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
                        'BluetoothProbe.cpp ShengScm.c QcomMdt.c FatVolume.c MhiBoot.c ShengGmuVotes.c').split()
     for source in package_sources:

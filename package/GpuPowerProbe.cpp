@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "BootLatencyTrace.h"
 #include "GpuDcvsPolicy.h"
+#include "ThermalOpen.h"
 #include "ThermalProbe.h"
 #include "ThermalPolicy.h"
 #include "GpuIfpc.h"
@@ -2677,11 +2678,12 @@ void gpuDcvsThread(void *, wait_result_t) {
         bootArg("gpu-dcvs-active-min", 1),
         bootArg("gpu-dcvs-idle-ms", 80),
         displayWakeMode != SHENG_GPU_DISPLAY_WAKE_OFF,
-        bootArg("gpu-dcvs-max-c", 95),
+        bootArg("gpu-dcvs-max-c", 82),
         bootArg("gpu-dcvs-hyst-c", 5));
     sheng_gpu_dcvs_set_display_wake_mode(&baseCfg, displayWakeMode);
     static const char kArgCpussCap[] GP_RO_CONST = "gpu-dcvs-cpuss-cap";
-    sheng_gpu_dcvs_set_cpuss_thermal_cap(&baseCfg, bootArg(kArgCpussCap, 0) != 0);
+    sheng_gpu_dcvs_set_cpuss_thermal_cap(&baseCfg, bootArg(kArgCpussCap, 1) != 0);
+    OpenCooling openCooling;
     ShengGpuDcvsConfig cfg = baseCfg;
     gDcvsDisplayWake = cfg.display_wake;
     io.write32(io.cookie, ShengGmuCore, kGmuReg(0x23b0e), 0xff000000u);
@@ -2858,6 +2860,10 @@ void gpuDcvsThread(void *, wait_result_t) {
         } else if (&native_thermal_info && native_thermal_info[0] == 2 && &native_thermal_now) {
             gpuMc = native_thermal_now[SHENG_GPU_THERMAL_GROUP_GPU];
         }
+        openCooling.update(gpuMc, gpuMc != SHENG_GPU_THERMAL_NONE);
+        cfg.max_level = openCooling.gpuLevel(cfg.max_level);
+        if (cfg.floor > cfg.max_level) cfg.floor = cfg.max_level;
+        if (cfg.active_floor > cfg.max_level) cfg.active_floor = cfg.max_level;
         const ShengGpuDcvsInput dcvsIn = {
             cur, hold, spanActive, active, busyActive,
             sumBusy, sumNs, need, peak, runNs, quietNs, dispAgeNs,
@@ -2870,7 +2876,7 @@ void gpuDcvsThread(void *, wait_result_t) {
         // Idle only after `idleNs` (400 ms default): prevents CPU stutters or inter-frame gaps from sawtoothing GPU/DDR down to L3.
         if (dec.rested && !idle) native_gpu_dcvs_windows[6] = native_gpu_dcvs_windows[6] + 1;
         if (dec.rested) idle = true;
-        const unsigned want = dec.want, reason = dec.reason;
+        const unsigned want = openCooling.gpuLevel(dec.want), reason = dec.reason;
         if (want != cur) {
             const bool voted = gpuVote(want);
             const uint32_t slot = native_gpu_dcvs_log_count & 255;
@@ -3032,6 +3038,7 @@ void gpuOn() {
     // also the DDR floor while the GPU is on (no GPU DCVS changes either afterwards).
     unsigned perf = 1, bw = 1;
     PE_parse_boot_argn("gpu-perf", &perf, sizeof(perf));
+    if (perf > 4u) perf = 4u;
     perf = ShengGmuPerfVote ? ShengGmuPerfVote(perf, &bw) : 1;
     if (!ShengGmuPerfVote) bw = 1;
     native_gpu_perf_vote[0] = perf; native_gpu_perf_vote[1] = bw;

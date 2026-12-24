@@ -917,7 +917,7 @@ sources = [
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreIdentityFile.h',
     KITS / 'ShengPowerPolicy.cpp', KITS / 'ShengPowerPolicy.h',
-    KITS / 'CpuFreqProbe.cpp', KITS / 'CpuFreqSnapshot.h',
+    KITS / 'CpuFreqProbe.cpp', KITS / 'CpuFreqSnapshot.h', KITS / 'ThermalOpen.h',
     KITS / 'ThermalProbe.cpp', KITS / 'ThermalProbe.h', KITS / 'ThermalPolicy.h',
     KITS / 'ThermalLevel.cpp', KITS / 'ThermalLevel.h',
     KITS / 'BoardClock.cpp', KITS / 'BoardClock.h',

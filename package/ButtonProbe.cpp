@@ -235,7 +235,21 @@ void buttonsThread(void *, wait_result_t) {
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
             report = chord.apply(mask);
 #endif
-            if (sink) {sink(gSinkContext, report); native_buttons_stats[2] = native_buttons_stats[2] + 1;}
+            if (sink) {
+                sink(gSinkContext, report);
+                native_buttons_stats[2] = native_buttons_stats[2] + 1;
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+                if (report == 16u) {
+                    // Delay on this thread, outside the HID work loop. No
+                    // repeated key presses when one or both buttons stay down.
+                    for (unsigned phase = 2; phase <= 4; ++phase) {
+                        IOSleep(phase == 3 ? 85 : 35);
+                        if (__atomic_load_n(&gSink, __ATOMIC_ACQUIRE) != sink) break;
+                        sink(gSinkContext, phase << 4);
+                    }
+                }
+#endif
+            }
         }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         if (powerHoldUntil && (last & kReportPower) && !physicalPower) {

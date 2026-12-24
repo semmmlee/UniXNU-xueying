@@ -47,6 +47,7 @@
 #include <string.h>
 #include "AppsSmmuLock.h"
 #include "CpuFreqSnapshot.h"
+#include "ThermalOpen.h"
 #include "QcomRpmh.h"
 #include "ShengPowerPolicy.h"
 #include "ThermalProbe.h"
@@ -962,6 +963,7 @@ void governorThread(void *, wait_result_t) {
     uint8_t brightBurstCount = 0;
     uint8_t memHiStreak = 0;
     bool brightQuiet = false;
+    OpenCooling openCooling;
     bool spiParked = false;
     for (;;) {
         if (&sheng_system_sleeping && __atomic_load_n(&sheng_system_sleeping, __ATOMIC_ACQUIRE)) {
@@ -1102,6 +1104,9 @@ void governorThread(void *, wait_result_t) {
             if (capSnap->cpu_mc[1] != kThermalNone) pHotMc = capSnap->cpu_mc[1];
             if (capSnap->cpu_mc[2] != kThermalNone && (pHotMc == kThermalNone || capSnap->cpu_mc[2] > pHotMc)) pHotMc = capSnap->cpu_mc[2];
         }
+        int32_t openHot = pHotMc;
+        if (capSnap && capSnap->cpu_mc[0] > openHot) openHot = capSnap->cpu_mc[0];
+        openCooling.update(openHot, tsnapFresh);
         bool pLmhActive = false;
         bool d2ClippedNow = false;
         bool d2SevereClip = false;
@@ -1184,6 +1189,7 @@ void governorThread(void *, wait_result_t) {
                 if (!l.count) {snapshotDomain(d, true, false, (uint32_t)busy[d]); continue;}
                 w.preKHz = (rd32(w.va, kRegDomainState) & 0xff) * kXoKHz;
                 cur[d] = sheng_cpufreq_effective_max_index(l.khz, l.count, d, policy.max_khz[d], effPolicyThermPct, effEFloorKHz);
+                while (cur[d] && levelKHz(l, cur[d]) > openCooling.cpuKHz()) --cur[d];
                 setLevel(d, cur[d]);
                 ready[d] = true;
             }
@@ -1331,6 +1337,9 @@ void governorThread(void *, wait_result_t) {
                     if (want < prevWant || (want < cur[d] && curKHz > antiCap)) thermalUrgent = true;
                 }
             }
+            // Cap the final target, including touch/display boosts.
+            while (want && levelKHz(l, want) > openCooling.cpuKHz()) --want;
+            if (curKHz > openCooling.cpuKHz()) thermalUrgent = true;
             if (want > cur[d]) {
                 cur[d] = want; downNs[d] = 0; setLevel(d, want); ++changes[d];
             } else if (want < cur[d]) {
@@ -1714,7 +1723,7 @@ extern "C" void sheng_cpufreq_probe(void) {
     for (unsigned d = 0; d < SHENG_CPUFREQ_LUT_DOMAINS; ++d)
         gRawLutSnapshot.domain[d].duplicate_frequency_index = SHENG_CPUFREQ_LUT_NO_DUPLICATE_INDEX;
     native_cpufreq_stage = 1;
-    gCapKHz = capMHz * 1000;
+    gCapKHz = capMHz && capMHz < 1728u ? capMHz * 1000u : 1728000u;
     for (unsigned d = 0; d < 3; ++d) mapWindow(gDomain[d], kDomainBase[d]);
     mapWindow(gL3, kL3Base);
     if (mode >= 4) initMemBcm();
