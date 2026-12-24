@@ -47,7 +47,7 @@ def main():
                        'QcomSmp2p.c QcomSmp2p.h GeniI2c.c GeniI2c.h ShengExternalDisplay.cpp '
                        'ShengDp.cpp ShengDp.h ShengDpCore.h ShengQmpDpTables.h '
                        'ShengPowerPolicy.cpp ShengPowerPolicy.h '
-                       'HidInputProbe.cpp ButtonProbe.cpp ShengSleep.h '
+                       'HidInputProbe.cpp ButtonProbe.cpp ButtonChord.h ShengSleep.h '
                        'TouchBoard.h TouchProbe.cpp GoodixGt9966.c GoodixGt9966.h '
                        'CpuFreqProbe.cpp ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '
                        'GpuMemoryPool.cpp GpuPowerProbe.cpp WifiProbe.cpp WifiNet.cpp WifiAwdl.cpp '
@@ -59,7 +59,7 @@ def main():
                 'scripts/legacy-display-26C5035r.json', 'scripts/software-aes-26C5035r.json',
                 'scripts/net-ether-26C5035r.json', 'scripts/usb-xdci-26C5035r.json',
                 'scripts/usb-xhci-26C5035r.json',
-                'scripts/data/xueying-gpu-inputs.json',
+                'scripts/login-keyboard.c', 'scripts/data/xueying-gpu-inputs.json',
                 'firmware/wcn7850/manifest.json', 'firmware/bluetooth/manifest.json',
                 'scripts/fetch-sheng-dts.py', 'scripts/prepare-sheng-gmu.py',
                 'scripts/prepare-sheng-gpu-smmu.py', 'scripts/prepare-sheng-gmu-votes.py',

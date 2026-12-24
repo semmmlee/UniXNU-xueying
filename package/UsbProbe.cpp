@@ -12,7 +12,7 @@ extern "C" bool qcom_dwc3_bring_up(void);
 extern "C" void qcom_dwc3_publish(void);
 extern "C" void qcom_dwc3_diag(bool);
 extern "C" void qcom_dwc3_static_init(void) __asm__("__GLOBAL__sub_I_QcomDwc3.cpp");
-extern "C" volatile uint32_t native_usb_stats[54];
+extern "C" volatile uint32_t native_usb_stats[58];
 extern "C" void qcom_dwc3_host_load(int);
 static void worker(void *, wait_result_t) {
     IOSleep(3000);

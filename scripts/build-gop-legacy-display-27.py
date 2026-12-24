@@ -946,7 +946,7 @@ sources = [
     KITS / 'ShengEthernet.cpp',
     ROOT / 'drivers/SoftwareAES/NativeAES.cpp', ROOT / 'drivers/SoftwareAES/OriginalAESABI.h',
     KITS / 'SoftwareAesProbe.cpp', KITS / 'FairPlayIdentity.cpp', KITS / 'FairPlayIdentity.h',
-    KITS / 'HidInputProbe.cpp', KITS / 'ButtonProbe.cpp', KITS / 'ShengSleep.h',
+    KITS / 'HidInputProbe.cpp', KITS / 'ButtonProbe.cpp', KITS / 'ButtonChord.h', KITS / 'ShengSleep.h',
     KITS / 'TouchBoard.h', KITS / 'TouchProbe.cpp', KITS / 'GoodixGt9966.c', KITS / 'GoodixGt9966.h',
     ROOT / 'scripts/build-xueying-source-drivers.py',
     ROOT / f'scripts/hid-device-{BUILD}.json',

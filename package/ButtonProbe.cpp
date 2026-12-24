@@ -15,6 +15,7 @@
 #include <pexpert/pexpert.h>
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 #include <IOKit/IOService.h>
+#include "ButtonChord.h"
 #include <IOKit/pwr_mgt/RootDomain.h>
 #endif
 extern "C" {
@@ -194,6 +195,7 @@ void buttonsThread(void *, wait_result_t) {
     uint32_t seen = gEvents, last = 0;
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     // macOS loginwindow ignores a power button press shorter than its 350 ms debounce; hold a brief tap to 420 ms so a short press sleeps.
+    XueyingChord chord;
     uint64_t powerHoldUntil = 0, powerHoldDelta = 0;
     nanoseconds_to_absolutetime(420ull * NSEC_PER_MSEC, &powerHoldDelta);
 #endif
@@ -229,7 +231,11 @@ void buttonsThread(void *, wait_result_t) {
             last = mask;
             native_buttons_stats[3] = (int32_t)mask;
             void (*sink)(void *, uint32_t) = __atomic_load_n(&gSink, __ATOMIC_ACQUIRE);
-            if (sink) {sink(gSinkContext, mask); native_buttons_stats[2] = native_buttons_stats[2] + 1;}
+            uint32_t report = mask;
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+            report = chord.apply(mask);
+#endif
+            if (sink) {sink(gSinkContext, report); native_buttons_stats[2] = native_buttons_stats[2] + 1;}
         }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         if (powerHoldUntil && (last & kReportPower) && !physicalPower) {

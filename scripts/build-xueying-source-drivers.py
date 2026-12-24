@@ -70,6 +70,29 @@ def nm(path, mode):
     return set(subprocess.check_output(['xcrun', 'nm', '-j', mode, str(path)], text=True).splitlines())
 
 
+def stage_keyboard(original, out):
+    # Keep the pinned component and IOHIDDevice ABI untouched. Only the
+    # generated macOS copy consumes the board's bit 4 shortcut pulse.
+    text = original.read_text()
+    anchor = '        native_hid_input_observed(4,result);'
+    start = text.index('    static IOReturn buttonsAction(')
+    end = text.index('    }', start)
+    if text[start:end].count(anchor) != 1 or 'static IOReturn shortcutAction(' not in text:
+        raise SystemExit('Unexpected NativeHidInput buttons/keyboard API')
+    hook = '''
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+        if ((uintptr_t(mask) & 0x10u) && !self->touchOnly && !self->powerKeyOnly) {
+            // Already on the input work loop. Report 1, left Option + Command + F5.
+            PenShortcutPayload shortcut{0x0c, 0x3e};
+            IOReturn rc = shortcutAction(self, &shortcut, nullptr, nullptr, nullptr);
+            IOLog("xueying accessibility shortcut rc=%x\\n", (unsigned)rc);
+        }
+#endif'''
+    copy = out / original.name
+    copy.write_text(text[:start] + text[start:].replace(anchor, anchor + hook, 1))
+    return copy
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tree', required=True, type=Path, help='Prepared XNU build tree')
@@ -130,8 +153,9 @@ def main():
     if not geni_spi_c.is_file():
         raise SystemExit(f'Missing pinned QcomGeniSpi source: {geni_spi_c}')
 
+    hid_source = stage_keyboard(hid_cpp, out) if os_profile.get('target') == 'macosx' else hid_cpp
     components = {
-        'ShengHidInput': [(hid_cpp, ['-DNATIVE_HID_SOURCE_API=1', '-I', str(hid_cpp.parent)])],
+        'ShengHidInput': [(hid_source, ['-DNATIVE_HID_SOURCE_API=1', '-I', str(hid_cpp.parent)])],
         'ShengInputTransport': [
             (device / 'package/TouchProbe.cpp', ['-I', str(geni_spi_c.parent), '-I', str(device / 'package')]),
             (device / 'package/ButtonProbe.cpp', ['-I', str(device / 'package')]),

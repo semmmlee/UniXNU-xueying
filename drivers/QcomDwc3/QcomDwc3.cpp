@@ -32,7 +32,7 @@ bool sm8550_gcc_update32(volatile uint32_t *, uint32_t, uint32_t);
 // [51] HCSPARAMS1,
 // [40] UCSI state | version << 16, [41] UCSI connector status, [42] CCI, [43] changes | errors << 16,
 // [36] bit mask of the SuperSpeed link states seen (GDBGLTSSM bits 25:22), [37] GDBGLTSSM, [38] GUSB3PIPECTL, [39] cable test steps.
-volatile uint32_t native_usb_stats[54];
+volatile uint32_t native_usb_stats[58];
 }
 namespace {
 // The DWC3 global, device and OTG registers in the window Apple's class addresses: base + 0xc000.
@@ -574,6 +574,7 @@ void setCoreRole(int role) {
 // No-op while symmetric USB 2.0 High-Speed is active (avoids reading Xiaomi orientation GPIO 11).
 void followOrientation() {}
 bool enterHost() {
+    for (unsigned i = 46; i < 58; ++i) native_usb_stats[i] = 0;
     QcomDwc3Nub *nub = OSTypeAlloc(QcomDwc3Nub);
     // DWC3_XHCI_REGS_END: the host registers below the global ones.
     IODeviceMemory *range = IODeviceMemory::withRange(kCore, 0x8000);
@@ -617,6 +618,39 @@ bool enterRole(int role) {
     }
     return true;
 }
+// Track this controller's children even before matching. Never retain or
+// log strings (in particular device serial numbers) from an accessory.
+struct HostProgress {
+    unsigned seen, registered, interfaces, media, identity, budget;
+};
+static unsigned usbId(IORegistryEntry *entry, const char *key) {
+    OSObject *obj = entry->copyProperty(key);
+    OSNumber *num = OSDynamicCast(OSNumber, obj);
+    unsigned value = num ? num->unsigned32BitValue() & 0xffffu : 0;
+    OSSafeReleaseNULL(obj);
+    return value;
+}
+static void inspectHost(IORegistryEntry *parent, unsigned depth, HostProgress &p) {
+    if (!depth || !p.budget) return;
+    OSIterator *it = parent->getChildIterator(gIOServicePlane);
+    if (!it) return;
+    while (p.budget) {
+        OSObject *obj = it->getNextObject();
+        if (!obj) break;
+        --p.budget;
+        IOService *child = OSDynamicCast(IOService, obj);
+        if (!child) continue;
+        if (child->metaCast("IOUSBHostDevice")) {
+            ++p.seen;
+            if (child->getState() & kIOServiceRegisteredState) ++p.registered;
+            unsigned vendor = usbId(child, "idVendor"), product = usbId(child, "idProduct");
+            if (vendor) p.identity = (vendor << 16) | product;
+        } else if (child->metaCast("IOUSBHostInterface")) ++p.interfaces;
+        else if (child->metaCast("IOMedia")) ++p.media;
+        inspectHost(child, depth - 1, p);
+    }
+    it->release();
+}
 void hostStats() {
     if (gCoreRole != kRoleHost) return;
     const uint32_t cap = gXhciRegs.va[0];
@@ -625,19 +659,18 @@ void hostStats() {
     native_usb_stats[49] = op[0x400 / 4]; native_usb_stats[50] = op[0x410 / 4];
     native_usb_stats[51] = gXhciRegs.va[1];
     if (gHost) native_usb_stats[46] = (native_usb_stats[46] & 0xffff00ffu) | (uint32_t)gHost->getPowerState() << 8;
-    // What the system's stack enumerated: how many devices now, the last one's vendor and product (kept after it leaves).
-    OSDictionary *match = IOService::serviceMatching("IOUSBHostDevice");
-    OSIterator *devices = match ? IOService::getMatchingServices(match) : nullptr;
-    uint32_t count = 0;
-    while (OSObject *object = devices ? devices->getNextObject() : nullptr) {
-        ++count;
-        IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, object);
-        OSNumber *vendor = entry ? OSDynamicCast(OSNumber, entry->getProperty("idVendor")) : nullptr;
-        OSNumber *product = entry ? OSDynamicCast(OSNumber, entry->getProperty("idProduct")) : nullptr;
-        if (vendor && product) native_usb_stats[53] = vendor->unsigned32BitValue() << 16 | (product->unsigned32BitValue() & 0xffffu);
-    }
-    native_usb_stats[52] = count;
-    OSSafeReleaseNULL(devices); OSSafeReleaseNULL(match);
+    HostProgress progress = {};
+    progress.budget = 128;
+    if (gHostNub) inspectHost(gHostNub, 12, progress);
+    native_usb_stats[52] = progress.registered;
+    if (progress.identity) native_usb_stats[53] = progress.identity;
+    native_usb_stats[54] = progress.seen;
+    native_usb_stats[55] = progress.interfaces;
+    native_usb_stats[56] = progress.media;
+    native_usb_stats[57] = native_usb_stats[57] |
+        (progress.seen ? 1u : 0u) | (progress.identity ? 2u : 0u) |
+        (progress.registered ? 4u : 0u) | (progress.interfaces ? 8u : 0u) |
+        (progress.media ? 16u : 0u) | (!progress.budget ? 32u : 0u);
 }
 void roleThread(void *, wait_result_t) {
     for (;;) {
@@ -648,7 +681,13 @@ void roleThread(void *, wait_result_t) {
                 uint64_t deadline;
                 clock_interval_to_deadline(1, kSecondScale, &deadline);
                 IOLockSleepDeadline(gRoleLock, &gRoleWanted, deadline, THREAD_UNINT);
-                hostStats();
+                // Only this thread changes the host's lifetime. Registry
+                // queries must never hold the lock required by the PMIC worker.
+                if (gRoleApplied == gRoleWanted) {
+                    IOLockUnlock(gRoleLock);
+                    hostStats();
+                    IOLockLock(gRoleLock);
+                }
             }
         }
         const int role = gRoleWanted;

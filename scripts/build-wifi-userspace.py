@@ -129,6 +129,23 @@ job = {"Label": "org.unixnu.wifi.supplicant", "ProgramArguments": [
     "Umask": 0o77, "ProcessType": "Interactive"}
 # -s: warnings and errors go to syslog, so logd keeps them in its bounded store; no log file grows on Data.
 (out / "daemons/org.unixnu.wifi.supplicant.plist").write_bytes(plistlib.dumps(job))
+# Use the existing macOS addon staging path. This job is independent of the
+# supplicant and does not need a network, an account name or a password.
+if macos:
+    label = "org.unixnu.xueying.login-keyboard"
+    helper = out / "bin/xueying-login-keyboard"
+    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+    subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-arch", "arm64", "-isysroot", sdk,
+                    "-mmacosx-version-min=13.0", "-Wall", "-Wextra", "-Werror",
+                    str(root / "scripts/login-keyboard.c"), "-framework", "CoreFoundation",
+                    "-o", str(helper)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--pagesize", args.page_size,
+                    "--identifier", label, helper], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", helper], check=True)
+    keyboard_job = {"Label": label, "RunAtLoad": True, "UserName": "root",
+                    "ProgramArguments": ["/private/var/ngpu/bin/" + helper.name]}
+    (out / "daemons" / (label + ".plist")).write_bytes(plistlib.dumps(keyboard_job))
+    print("Staged xueying-login-keyboard and loginwindow preference job")
 files = [path for name in ("bin", "etc/wifi", "daemons", "firmware") for path in sorted((out / name).rglob("*")) if path.is_file()]
 (out / "report.json").write_text(json.dumps({"built": True, "target": args.target,
     "cdhash": match[1], "hardware_verified": False, "firmware_prefix": firmware_prefix,

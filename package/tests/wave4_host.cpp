@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../Wave4Policy.h"
+#include "../ButtonChord.h"
 #include "../XueyingAudio.h"
 #include "../ShengDpCore.h"
 #include "../../drivers/QcomDwc3/QcomUcsi.h"
@@ -145,6 +146,16 @@ void protocol() {
 }
 }
 int main() {
+    for (unsigned first = 4; first <= 8; first += 4) {
+        XueyingChord keys;
+        assert(keys.apply(first) == first);
+        assert(keys.apply(12) == 16 && keys.apply(12) == 0);
+        assert(keys.apply(first) == 0 && keys.apply(12) == 0);
+        assert(keys.apply(0) == 0 && keys.apply(14) == 14);
+        assert(keys.apply(0) == 0 && keys.apply(12) == 16);
+        assert(keys.apply(2) == 2 && keys.apply(0) == 0);
+    }
+    puts("PASS Open volume chord and release");
     protocol();
     openPort();
     xueying_audio::Period pcm = {};
