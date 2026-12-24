@@ -88,14 +88,14 @@ void worker(void *, wait_result_t) {
                 if (up && epoch > 1) xueying_dp_offline();
                 port.reset(up, port.stopping || port.supplied || port.command == regulator);
             }
-            if (lost) port.fault();
+            if (lost) port.fault(QueueLost);
             if (!up || !m.n) break;
             unsigned id = sheng_dp_le32(m.bytes);
             if (id == ucsi) {
                 if ((m.n == 64 || m.n == 544) && sheng_dp_le32(m.bytes + 8) == 0x11 &&
                     (sheng_dp_le32(m.bytes + 16) & (1u << 31)) &&
                     !(sheng_dp_le32(m.bytes + 16) & (3u << 29))) port.age = 0;
-                if (!sendPacket(out, qcom_ucsi_receive(m.bytes, m.n, out))) port.fault();
+                if (!sendPacket(out, qcom_ucsi_receive(m.bytes, m.n, out))) port.fault(RefreshFailed);
             } else if (id == alt) sendPacket(out, sheng_dp_altmode_receive(m.bytes, m.n, out));
             else port.bc(m.bytes, m.n);
         }
@@ -104,9 +104,9 @@ void worker(void *, wait_result_t) {
             // Refresh while sourcing so a dropped detach cannot leave stale permission.
             if (port.supplied && ++port.age >= 50) {
                 if (port.age == 50) {
-                    if (!sendPacket(out, qcom_ucsi_refresh(out))) port.fault();
+                    if (!sendPacket(out, qcom_ucsi_refresh(out))) port.fault(RefreshFailed);
                 }
-                if (port.age >= 150) port.fault();
+                if (port.age >= 150) port.fault(RefreshTimeout);
             }
             port.step();
         }
@@ -116,9 +116,12 @@ void worker(void *, wait_result_t) {
 }
 extern "C" int wave4_external_power(void) {return __atomic_load_n(&external, __ATOMIC_ACQUIRE);}
 extern "C" void xueying_wave4_report(char *buf, size_t n) {
-    snprintf(buf, n, "[usb pmic] flags=%x notify=%x errors=%u",
+    snprintf(buf, n, "[usb pmic] flags=%x notify=%x errors=%u set=%x ack=%u/%u/%u/%x fault=%x",
         __atomic_load_n(&pmicFlags, __ATOMIC_ACQUIRE), __atomic_load_n(&lastBC, __ATOMIC_ACQUIRE),
-        __atomic_load_n(&errors, __ATOMIC_RELAXED));
+        __atomic_load_n(&errors, __ATOMIC_RELAXED), __atomic_load_n(&lastSet, __ATOMIC_ACQUIRE),
+        __atomic_load_n(&setReply[0], __ATOMIC_ACQUIRE), __atomic_load_n(&setReply[1], __ATOMIC_ACQUIRE),
+        __atomic_load_n(&setReply[2], __ATOMIC_ACQUIRE), __atomic_load_n(&setReply[3], __ATOMIC_ACQUIRE),
+        __atomic_load_n(&lastFault, __ATOMIC_ACQUIRE));
 }
 extern "C" void xueying_pmic_start(void) {
     box.lock = IOSimpleLockAlloc();

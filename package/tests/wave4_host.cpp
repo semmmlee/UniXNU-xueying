@@ -47,6 +47,77 @@ Port connect() {
     assert(p.command == 24 && sent.value == 1 && !p.supplied);
     return p;
 }
+void openPort() {
+    assert(fsaPinAvailable(0) && fsaPinAvailable(fsaPinActive));
+    assert(!fsaPinAvailable(1u << 9) && !fsaPinAvailable(2u << 2));
+    assert(fsaXoClock(0) && fsaXoClock(1));
+    assert(!fsaXoClock(3) && !fsaXoClock(0x101) && !fsaXoClock(0x2001));
+    const unsigned mouse = 0x40390000u, display = 0x404b0000u;
+    assert(sourcePort(mouse) && !sourcePort(display));
+    Port p = {};
+    p.permitted = true;
+    p.reset(true, false);
+    valid = safe = true;
+    status = display;
+    message(p, 4, 0);
+    p.step();
+    message(p, 0x33, regulator, 0); // wrong property
+    assert(!p.armed && p.command == apEnable);
+    message(p, 0x33, apEnable, 0); // completion without value echo
+    assert(p.armed && !p.blocked && !p.supplied);
+    message(p, 7, 0x50);
+    p.step();
+    assert(!p.command && !p.supplied); // incoming power from the monitor
+    message(p, 7, 0x51);
+    status = mouse;
+    p.step();
+    assert(!p.command);
+    message(p, 7, 0x50);
+    p.step();
+    assert(p.command == regulator && sent.value == 1);
+    message(p, 0x33, regulator, 0);
+    assert(p.supplied);
+    message(p, 7, 0x51);
+    p.step();
+    assert(!sent.value && p.stopping);
+    message(p, 0x33, regulator, 0);
+    assert(!p.supplied && !p.stopping);
+
+    // No reply at startup. Retries stop, then one fresh attach can rearm.
+    p.reset(true, false);
+    message(p, 4, 0);
+    for (unsigned i = 0; i < 300; ++i) p.step();
+    assert(p.armFailures == 3 && p.blocked && !p.command && !p.supplied);
+    assert(lastFault == ((apEnable << 8) | SetTimeout));
+    valid = true;
+    status = mouse;
+    message(p, 7, 0x50);
+    p.step();
+    assert(p.command == apEnable && !p.supplied);
+    message(p, 0x33, apEnable, 0, 1);
+    assert(!p.armed && p.retryDelay);
+    for (unsigned i = 0; i < 25; ++i) p.step();
+    assert(p.command == apEnable);
+    message(p, 0x33, 0, 0);
+    p.step();
+    assert(p.armed && p.command == regulator && !p.supplied);
+    message(p, 7, 0x51);
+    p.step();
+    assert(p.stopping && p.guardOff && !sent.value);
+    message(p, 0x33, regulator, 0); // late zero-valued ON response
+    assert(p.stopping && !p.supplied);
+    p.step();
+    assert(p.command == regulator && !sent.value);
+    message(p, 0x33, regulator, 0);
+    assert(!p.stopping && !p.supplied && !p.requested);
+    p.reset(true, false);
+    message(p, 4, 0);
+    p.step();
+    p.fault(QueueLost);
+    message(p, 7, 0x50);
+    p.step();
+    assert(p.blocked && !p.command && !p.supplied);
+}
 void protocol() {
     QcomUcsi u = {};
     uint8_t buf[48] = {};
@@ -75,6 +146,7 @@ void protocol() {
 }
 int main() {
     protocol();
+    openPort();
     xueying_audio::Period pcm = {};
     int32_t stereo[192] = {INT32_MIN, INT32_MAX};
     stereo[96] = 45;
@@ -134,5 +206,6 @@ int main() {
     message(p, 0x33, 24, 1, 1);
     p.step();
     assert(p.blocked && p.stopping && !sent.value);
+    puts("PASS Open PMIC retries, USB-C roles, detach during boost, I2C hub2 pin and clock guards");
     puts("PASS Wave 4 PCM packing, dual gauges, UCSI, PMIC notifications, detach, stale data and errors");
 }

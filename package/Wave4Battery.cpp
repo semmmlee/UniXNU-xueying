@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // CPH2551. All serial engines are dedicated to a single worker per bus.
-// Leave firmware loading, GPIO muxing and timing with the boot firmware.
+// Keep gauge timing intact. The DP switch uses its own I2C hub engine.
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOPlatformExpert.h>
@@ -32,6 +32,9 @@ struct Bus {
     uint32_t config;
 };
 Bus mainGauge, subGauge, fsa, amps;
+int fsaResult;
+uint32_t fsaRoot, fsaIrq;
+IOMemoryMap *fsaPins;
 static uint32_t rd(void *ctx, uint32_t offset) {
     return static_cast<volatile uint32_t *>(ctx)[offset / 4];
 }
@@ -46,6 +49,38 @@ static IOMemoryMap *mapWindow(uint64_t pa, unsigned size) {
     mem->release();
     return m;
 }
+// Only the DP worker calls this, while holding its lock. Hub2 has a fixed
+// source, unlike the DFS clocks of the general QUP wrappers.
+int prepareFsa(const GeniIo &io) {
+    void *ctx = io.ctx;
+    if (((rd(ctx, GENI_FW_REVISION) >> 8) & 255u) != GENI_PROTO_I2C) return -5;
+    if (rd(ctx, GENI_IF_DISABLE) & 1u) return -6;
+    const bool cold = !(rd(ctx, GENI_CLK_CFG) & 1u) || !rd(ctx, GENI_SCL_COUNTERS);
+    if (cold && !wave4::fsaXoClock(fsaRoot)) return -7;
+    if (!fsaPins) fsaPins = mapWindow(0x0f114000, 0x2000); // TLMM 20/21
+    if (!fsaPins) return -8;
+    void *pins = reinterpret_cast<void *>(fsaPins->getVirtualAddress());
+    for (unsigned i = 0; i < 2; ++i)
+        if (!wave4::fsaPinAvailable(rd(pins, i * 0x1000))) return -9;
+    for (unsigned i = 0; i < 2; ++i) {
+        unsigned offset = i * 0x1000;
+        const uint32_t old = rd(pins, offset);
+        if ((old & wave4::fsaPinMask) != wave4::fsaPinActive)
+            wr(pins, offset, (old & ~wave4::fsaPinMask) | wave4::fsaPinActive);
+        if ((rd(pins, offset) & wave4::fsaPinMask) != wave4::fsaPinActive) return -10;
+    }
+    if (cold) {
+        // 100 kHz profile for 19.2 MHz. Do not reprogram an active SE.
+        wr(ctx, 0x28, rd(ctx, 0x28) | 0x7fu);
+        wr(ctx, 0xe30, rd(ctx, 0xe30) | 0xfu);
+        wr(ctx, 0x24, 0x7fu);
+        wr(ctx, 0x20, 1u);
+        wr(ctx, 0xe18, 0);
+        wr(ctx, GENI_CLK_CFG, (7u << 4) | 1u);
+        wr(ctx, GENI_SCL_COUNTERS, (10u << 20) | (12u << 10) | 26u);
+    }
+    return 0;
+}
 bool prepare(Bus &b, uint64_t pa, uint32_t vote, uint32_t mask, uint32_t halt) {
     IOMemoryMap *gcc = mapWindow(0x100000, 0x54000);
     if (!gcc) return false;
@@ -53,12 +88,22 @@ bool prepare(Bus &b, uint64_t pa, uint32_t vote, uint32_t mask, uint32_t halt) {
     bool ok = sm8550_gcc_update32(regs + vote/4, 0, mask);
     for (unsigned n = 0; ok && n < 200 && (regs[halt/4] >> 31); ++n) IODelay(10);
     ok = ok && !(regs[halt/4] >> 31);
+    if (ok && &b == &fsa) fsaRoot = regs[0x17044 / 4];
     gcc->release();
     if (!ok) return false;
     if (!b.map) b.map = mapWindow(pa, 0x4000);
     if (!b.map) return false;
     GeniIo io = {rd, wr, reinterpret_cast<void *>(b.map->getVirtualAddress())};
-    if (rd(io.ctx, GENI_STATUS) & GENI_M_CMD_ACTIVE) return false;
+    if (rd(io.ctx, GENI_STATUS) & GENI_M_CMD_ACTIVE) {
+        if (&b == &fsa) fsaResult = -4;
+        return false;
+    }
+    if (&b == &fsa) {
+        b.config = (((rd(io.ctx, GENI_FW_REVISION) >> 8) & 255u) << 24) | (rd(io.ctx, GENI_CLK_CFG) & 0xffffffu);
+        fsaResult = prepareFsa(io);
+        if (fsaResult) return false;
+        fsaResult = -11;
+    }
     if (geni_i2c_prepare(&b.geni, &io, 0, &b.config)) return false;
     // Polling only, don't deliver a serial-engine IRQ without a handler.
     wr(io.ctx, GENI_SE_IRQ_EN, rd(io.ctx, GENI_SE_IRQ_EN) & ~GENI_SE_M_IRQ_EN);
@@ -100,11 +145,25 @@ extern "C" bool wave4_source_safe(void) {
 }
 extern "C" int sheng_i2c_hub2_xfer(uint8_t addr, uint8_t reg, uint8_t *val, int write) {
     if (!val || addr != 0x42 || (write && reg != 4 && reg != 5)) return -1;
-    if (!prepare(fsa, 0x988000, 0x52008, (3u << 7) | (1u << 12), 0x1703c)) return -2;
+    fsaResult = -2;
+    if (!prepare(fsa, 0x988000, 0x52008, (3u << 7) | (1u << 12), 0x1703c)) return fsaResult;
     unsigned v = write ? *val : 0;
-    if (!xfer(fsa, addr, reg, write ? 0 : 1, v)) return -3;
+    if (!xfer(fsa, addr, reg, write ? 0 : 1, v)) {
+        fsaIrq = fsa.geni.error_status;
+        fsaResult = -20 - (int)fsa.geni.error;
+        geni_i2c_recover(&fsa.geni, [](unsigned us) { IODelay(us); });
+        // Recovery re-enables the master IRQ for interrupt-driven clients.
+        void *ctx = fsa.geni.io.ctx;
+        wr(ctx, GENI_SE_IRQ_EN, rd(ctx, GENI_SE_IRQ_EN) & ~GENI_SE_M_IRQ_EN);
+        return fsaResult;
+    }
     if (!write) *val = (uint8_t)v;
+    fsaResult = 0;
     return 0;
+}
+// Called under the DP worker's lock, never accesses MMIO from the logger.
+extern "C" void xueying_fsa_report(char *out, size_t n) {
+    snprintf(out, n, " i2c=%d cfg=%x root=%x irq=%x", fsaResult, fsa.config, fsaRoot, fsaIrq);
 }
 extern "C" void wave4_amp_report(char *out, size_t n) {
     snprintf(out, n, "[amps] TFA9873 REV 34=%x 35=%x 36=%x (read only)",

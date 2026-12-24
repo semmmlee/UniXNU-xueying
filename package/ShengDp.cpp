@@ -27,6 +27,7 @@
 
 extern "C" {
 bool xueying_combo_ready(void);
+void xueying_fsa_report(char *, size_t);
 int sheng_i2c_hub2_xfer(uint8_t addr, uint8_t reg, uint8_t *val, int is_write) __attribute__((weak_import));
 int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse) __attribute__((weak_import));
 void sheng_ext_display_stats(uint32_t out[12]) __attribute__((weak_import));
@@ -99,6 +100,7 @@ struct ShengDpState {
     uint8_t auxCfgIdx;
     uint8_t fsaCurEnable;
     bool fsaProbed;
+    unsigned fsaRetries;
     uint8_t laneMap; // SHENG_DP_LANE_MAP_STRAIGHT (0xe4) or REVERSED (0x1b)
     unsigned modeIdx;
     int lastCtrl;
@@ -1320,6 +1322,10 @@ void probeHardwareReadOnly(ShengDpState *st) {
 
 bool runDpDiscoveryLocked(ShengDpState *st, bool fourLane, bool reverse, bool hpdHigh, bool forceProbe) {
     if (!fsaConfigure(st, true, reverse)) {
+        clearSinkInfo(st);
+        st->snap.stage = 2u;
+        st->fsaProbed = false;
+        st->snap.fsa_ok = 0;
         IOLog("xueying dp: FSA4480 setup failed (id=%x)\n", st->snap.fsa_id);
         return false;
     }
@@ -1515,6 +1521,10 @@ void dpWorker(void *param, wait_result_t) {
                 } else {
                     if (dirty || reprobe || !st->snap.dpcd_ok) {
                         (void)runDpDiscoveryLocked(st, fourLane != 0, reverse != 0, ev.hpd_state != 0u, forceProbe);
+                        if (st->snap.stage == 2u && ev.hpd_state && st->fsaRetries) {
+                            --st->fsaRetries;
+                            st->dirty = true; // bounded retry on the next 100 ms pass
+                        }
                     }
                     const bool sinkReady = sheng_dp_sink_ready_for_display(
                         st->dpLevel, st->snap.dpcd_ok, st->snap.dpcd.downstream_present,
@@ -1618,6 +1628,7 @@ uint32_t sheng_dp_altmode_receive(const uint8_t *data, uint32_t length, uint8_t 
         ++st->snap.alt_count;
         st->snap.svid = ev.svid;
         st->snap.mux_ctrl = ev.mux_ctrl;
+        st->fsaRetries = 2;
         st->snap.pin_assign = ev.pin_assign;
         st->snap.hpd_state = ev.hpd_state;
         st->snap.reverse = (ev.orientation == SHENG_DP_ORI_REVERSE) ? 1u : 0u;
@@ -1640,11 +1651,15 @@ void xueying_dp_offline(void) {
 }
 void xueying_dp_report(char *out, size_t n) {
     ShengDpState *st = __atomic_load_n(&gDp, __ATOMIC_ACQUIRE);
+    if (!out || !n) return;
     if (!st || !st->lock || !IOLockTryLock(st->lock)) {out[0] = 0; return;}
     const auto &s = st->snap;
-    snprintf(out, n, "[dp] stage=%u alt=%u hpd=%u pin=%u rev=%u fsa=%x aux=%u/%u dpcd=%u edid=%u trained=%u lanes=%u rate=%u",
+    snprintf(out, n, "[dp] stage=%u alt=%u hpd=%u pin=%u rev=%u fsa=%x aux=%u/%u dpcd=%u edid=%u trained=%u lanes=%u rate=%u mux=%u active=%u probed=%u",
              s.stage, s.alt_count, s.hpd_state, s.pin_assign, s.reverse, s.fsa_id, s.aux_ok, s.aux_err,
-             s.dpcd_ok, s.edid_bytes, s.trained, s.link_lanes, s.link_rate_khz);
+             s.dpcd_ok, s.edid_bytes, s.trained, s.link_lanes, s.link_rate_khz,
+             s.mux_ctrl, s.dp_active, s.fsa_ok);
+    const size_t used = strlen(out);
+    if (used < n) xueying_fsa_report(out + used, n - used);
     IOLockUnlock(st->lock);
 }
 

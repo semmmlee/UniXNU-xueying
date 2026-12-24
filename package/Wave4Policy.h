@@ -3,6 +3,18 @@
 #include <stdint.h>
 
 namespace wave4 {
+// CPH2551 active pinctrl for I2C hub SE2. Preserve unrelated TLMM bits,
+// never take a pin with another function or an actively driven GPIO.
+constexpr uint32_t fsaPinMask = (1u << 13) | 0x3ffu;
+constexpr uint32_t fsaPinActive = (1u << 13) | (1u << 2) | 3u;
+inline bool fsaPinAvailable(uint32_t ctl) {
+    unsigned function = (ctl >> 2) & 15u;
+    return function == 1 || (!function && !(ctl & (1u << 9)));
+}
+inline bool fsaXoClock(uint32_t cfg) {
+    // RCG2 CFG: TCXO parent, bypass or divide by one, no fractional mode.
+    return !(cfg & 0x3700u) && (cfg & 31u) <= 1u;
+}
 struct Cell {
     unsigned soc, mv, deciKelvin;
     int ma;

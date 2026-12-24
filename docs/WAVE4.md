@@ -75,3 +75,32 @@ For isolation, replace dp=3 with dp=0 or adsp=2 with adsp=0. Set otg=0 to
 disable AP and boost requests, amps=0 to skip amp reads, or battery=0 to
 skip both gauge and amplifier probes. Remove a log option if adding an
 argument would exceed 1000 bytes. Keep the ordinary boot free of data-reset.
+
+## Wave 4.2 checks on CPH2551
+
+Wave 4.1 reached ADSP stage 13. On the observed unpowered mouse attach,
+UCSI reported 0x40390000 and the charger notified 0x50. PMIC flags stayed
+at 0x61 (subscribed, blocked, safe cells). xHCI started and showed zero
+devices. The previous log did not distinguish a timeout from a rejected
+or non-echoing property write. Test the new path with a low-power mouse,
+then detach and check that sourcing stops. An ACK alone cannot confirm
+the voltage on the connector.
+
+- In the PMIC row, set and fault are hex, with the property in the high
+  byte (0x11 AP or 0x18 regulator). The low byte gives the target or the
+  failure code (1 send, 2 lost packet, 3 rejected, 4 timeout, 5 refresh
+  send failure, 6 stale status). The last SET response is shown as byte
+  count, property, value and hexadecimal return code. A prior fault can
+  remain visible after recovery. Check the current flags too.
+- The direct USB-C monitor reached HPD with pin C. Kernel messages identified
+  FSA4480 setup failure before AUX. Check mux, active, probed and i2c while
+  connected. I2C results are 0 for success, -2 for map/clock, -4 busy,
+  -5 protocol, -6 FIFO disabled, -7 unknown cold clock source, -8 pin map,
+  -9 pin conflict, -10 pin readback, -11 GENI preparation and -20 minus
+  the GENI error for a failed transfer. A zero before any probe is idle.
+  Check DPCD, EDID, training and actual video separately.
+- Hardware references include the live pinctrl nodes, the Open charger
+  source linked above, [OnePlus pin control](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8550/blob/oneplus/sm8550_b_16.0.0_oneplus_open/drivers/pinctrl/qcom/pinctrl-msm.c),
+  [SM8550 pin functions](https://github.com/torvalds/linux/blob/master/drivers/pinctrl/qcom/pinctrl-sm8550.c),
+  [SM8550 clocks](https://github.com/torvalds/linux/blob/master/drivers/clk/qcom/gcc-sm8550.c)
+  and [GENI timing](https://github.com/torvalds/linux/blob/master/drivers/i2c/busses/i2c-qcom-geni.c).
