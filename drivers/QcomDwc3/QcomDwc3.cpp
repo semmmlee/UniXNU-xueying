@@ -443,7 +443,7 @@ public:
     // no attach, and what wakes it on Apple's hardware is the Type-C transport's cable report, which this class does not have. The role follows
     // the port manager, so this controller exists only with a peripheral on the cable: kPowerStateOn for as long as it exists.
     uint32_t XHCI_DESIRED_POWER() override {return 3;}
-    // write-64-hi-lo-quirk: a 64-bit register is two 32-bit accesses, the high half written first.
+    // Use low then high for split MMIO, as in the OnePlus Open Android xHCI driver.
     uint64_t XHCI_READ64(void *base, uint32_t offset) override {
         volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
         const uint64_t low = at[0];
@@ -451,9 +451,9 @@ public:
     }
     void XHCI_WRITE64(void *base, uint32_t offset, uint64_t value) override {
         volatile uint32_t *at = reinterpret_cast<volatile uint32_t *>(static_cast<uint8_t *>(base) + offset);
-        at[1] = (uint32_t)(value >> 32);
-        barrier();
         at[0] = (uint32_t)value;
+        barrier();
+        at[1] = (uint32_t)(value >> 32);
         barrier();
     }
 };
