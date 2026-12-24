@@ -1189,7 +1189,7 @@ void governorThread(void *, wait_result_t) {
                 if (!l.count) {snapshotDomain(d, true, false, (uint32_t)busy[d]); continue;}
                 w.preKHz = (rd32(w.va, kRegDomainState) & 0xff) * kXoKHz;
                 cur[d] = sheng_cpufreq_effective_max_index(l.khz, l.count, d, policy.max_khz[d], effPolicyThermPct, effEFloorKHz);
-                while (cur[d] && levelKHz(l, cur[d]) > openCooling.cpuKHz()) --cur[d];
+                while (cur[d] && levelKHz(l, cur[d]) > openCooling.cpuKHz(d)) --cur[d];
                 setLevel(d, cur[d]);
                 ready[d] = true;
             }
@@ -1338,8 +1338,8 @@ void governorThread(void *, wait_result_t) {
                 }
             }
             // Cap the final target, including touch/display boosts.
-            while (want && levelKHz(l, want) > openCooling.cpuKHz()) --want;
-            if (curKHz > openCooling.cpuKHz()) thermalUrgent = true;
+            while (want && levelKHz(l, want) > openCooling.cpuKHz(d)) --want;
+            if (curKHz > openCooling.cpuKHz(d)) thermalUrgent = true;
             if (want > cur[d]) {
                 cur[d] = want; downNs[d] = 0; setLevel(d, want); ++changes[d];
             } else if (want < cur[d]) {
@@ -1723,7 +1723,7 @@ extern "C" void sheng_cpufreq_probe(void) {
     for (unsigned d = 0; d < SHENG_CPUFREQ_LUT_DOMAINS; ++d)
         gRawLutSnapshot.domain[d].duplicate_frequency_index = SHENG_CPUFREQ_LUT_NO_DUPLICATE_INDEX;
     native_cpufreq_stage = 1;
-    gCapKHz = capMHz && capMHz < 1728u ? capMHz * 1000u : 1728000u;
+    gCapKHz = capMHz && capMHz < 2496u ? capMHz * 1000u : 2496000u;
     for (unsigned d = 0; d < 3; ++d) mapWindow(gDomain[d], kDomainBase[d]);
     mapWindow(gL3, kL3Base);
     if (mode >= 4) initMemBcm();
