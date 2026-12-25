@@ -2676,7 +2676,7 @@ void gpuDcvsThread(void *, wait_result_t) {
     ShengGpuDcvsConfig baseCfg = sheng_gpu_dcvs_make_config(
         bootArg("gpu-dcvs-min", 1),
         bootArg("gpu-dcvs-active-min", 1),
-        bootArg("gpu-dcvs-idle-ms", 80),
+        bootArg("gpu-dcvs-idle-ms", 250),
         displayWakeMode != SHENG_GPU_DISPLAY_WAKE_OFF,
         bootArg("gpu-dcvs-max-c", 86),
         bootArg("gpu-dcvs-hyst-c", 5));
@@ -3034,11 +3034,11 @@ void gpuOn() {
     io.barrier(io.cookie);
     g[3] = rd(ShengGmuCore, kGxStatus);
     // a6xx_gmu_set_initial_freq -> a6xx_hfi_set_freq: {ack_type 1 (blocking), freq index, bw index}. `gpu-perf=<n>` picks the
-    // GPU OPP (1 = 220 MHz ... 8 = 680 MHz, default 1), clamped to L6 (550 MHz) for the initial vote, and the bandwidth level that
+    // GPU OPP (1 = 220 MHz ... 8 = 680 MHz, default 1), clamped to L7 (615 MHz) for the initial vote, and the bandwidth level that
     // OPP's opp-peak-kBps names; the bandwidth vote is also the DDR floor while the gpu-dcvs governor is off.
     unsigned perf = 1, bw = 1;
     PE_parse_boot_argn("gpu-perf", &perf, sizeof(perf));
-    if (perf > 6u) perf = 6u;
+    if (perf > 7u) perf = 7u;
     perf = ShengGmuPerfVote ? ShengGmuPerfVote(perf, &bw) : 1;
     if (!ShengGmuPerfVote) bw = 1;
     native_gpu_perf_vote[0] = perf; native_gpu_perf_vote[1] = bw;
