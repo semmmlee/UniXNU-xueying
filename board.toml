@@ -165,7 +165,6 @@ kernel_args = [
   "storage-probe=1",
   "apfs-boot-shim=1",
   "aks=1",
-  "aks-sls=3",
   "aks-data-identity=2",
   "aks-keybag=1",
   "smp=1",
