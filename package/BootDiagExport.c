@@ -41,6 +41,22 @@ static const char d_prev_log[] BDE_DC = "The previous run's UFS log, copied befo
 SYSCTL_PROC(_kern, OID_AUTO, unixnu_prev_log, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED, NULL, 0, unixnu_prev_log, "S",
             d_prev_log);
 
+extern size_t qcom_dwc3_format_diag(char *out, size_t capacity) __attribute__((weak_import));
+static int unixnu_usb_diag SYSCTL_HANDLER_ARGS {
+#pragma unused(oidp, arg1, arg2)
+  if (!&qcom_dwc3_format_diag) return ENOTSUP;
+  const size_t capacity = 4096u;
+  char *text = IOMallocData(capacity);
+  if (!text) return ENOMEM;
+  const size_t length = qcom_dwc3_format_diag(text, capacity);
+  const int error = SYSCTL_OUT(req, text, length);
+  IOFreeData(text, capacity);
+  return error;
+}
+static const char d_usb_diag[] BDE_DC = "QcomDwc3 device and host state, xHCI interrupters and first failed transfers";
+SYSCTL_PROC(_kern, OID_AUTO, unixnu_usb_diag, CTLTYPE_STRING | CTLFLAG_RD | CTLFLAG_LOCKED,
+            NULL, 0, unixnu_usb_diag, "A", d_usb_diag);
+
 // Only register Sheng controls when their board drivers and diagnostic patches are present.
 #if defined(XUEYING_SHENG_DIAGNOSTICS)
 // The WiFi module's last 512 lines (WifiProbe.cpp), oldest first, each "<ms since its first line> <level> <text>"; ENOENT before the
