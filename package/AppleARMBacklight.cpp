@@ -23,6 +23,7 @@ extern volatile int32_t native_backlight_stats[16];
 volatile int32_t native_backlight_request[6];
 extern int open_panel_open(void);
 extern int open_panel_level(uint32_t level);
+extern void open_cover_panel_off(void);
 }
 
 #ifdef __APPLE__
@@ -402,6 +403,7 @@ extern "C" void open_backlight_start(void) {
         fail(1, -19);
         return;
     }
+    open_cover_panel_off();
     native_backlight_stats[0] = 1;
     ShengBacklight *backlight = OSTypeAlloc(ShengBacklight);
     if (!backlight || !backlight->init() || !backlight->attach(IOService::getPlatform()) || !backlight->startPanel()) {
