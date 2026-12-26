@@ -4,12 +4,22 @@
 #include <IOKit/IODeviceMemory.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOPlatformExpert.h>
+#include <IOKit/pwr_mgt/IOPM.h>
 #include <IOKit/pwr_mgt/IOPMPowerSource.h>
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+#include <IOKit/pwr_mgt/RootDomain.h>
+#endif
+#include <libkern/c++/OSBoolean.h>
+#include <libkern/c++/OSDictionary.h>
+#include <libkern/c++/OSNumber.h>
+#include <libkern/c++/OSString.h>
+#include <libkern/c++/OSSymbol.h>
 #include <libkern/OSKextLib.h>
 #include <kern/thread.h>
 #include <kern/clock.h>
 #include <mach/kmod.h>
 #include <pexpert/pexpert.h>
+#include "ShengPowerPolicy.h"
 #include "Wave4Policy.h"
 #include "GeniI2c.h"
 
@@ -81,6 +91,14 @@ int prepareFsa(const GeniIo &io) {
     }
     return 0;
 }
+static void recoverBus(Bus &b) {
+    if (!b.map) return;
+    void *ctx = reinterpret_cast<void *>(b.map->getVirtualAddress());
+    b.geni.io = {rd, wr, ctx};
+    geni_i2c_recover(&b.geni, [](unsigned us) { IODelay(us); });
+    // Recovery re-enables the master IRQ for interrupt-driven clients.
+    wr(ctx, GENI_SE_IRQ_EN, rd(ctx, GENI_SE_IRQ_EN) & ~GENI_SE_M_IRQ_EN);
+}
 bool prepare(Bus &b, uint64_t pa, uint32_t vote, uint32_t mask, uint32_t halt) {
     IOMemoryMap *gcc = mapWindow(0x100000, 0x54000);
     if (!gcc) return false;
@@ -95,8 +113,12 @@ bool prepare(Bus &b, uint64_t pa, uint32_t vote, uint32_t mask, uint32_t halt) {
     if (!b.map) return false;
     GeniIo io = {rd, wr, reinterpret_cast<void *>(b.map->getVirtualAddress())};
     if (rd(io.ctx, GENI_STATUS) & GENI_M_CMD_ACTIVE) {
-        if (&b == &fsa) fsaResult = -4;
-        return false;
+        if (&b == &fsa) {
+            fsaResult = -4;
+            return false;
+        }
+        recoverBus(b);
+        if (rd(io.ctx, GENI_STATUS) & GENI_M_CMD_ACTIVE) return false;
     }
     if (&b == &fsa) {
         b.config = (((rd(io.ctx, GENI_FW_REVISION) >> 8) & 255u) << 24) | (rd(io.ctx, GENI_CLK_CFG) & 0xffffffu);
@@ -116,10 +138,13 @@ bool xfer(Bus &b, uint8_t addr, uint8_t reg, unsigned width, unsigned &value) {
                 geni_i2c_start_write(&g, reg, (uint8_t)value)) return false;
     int rc = GeniPending;
     for (int phase = 0; rc == GeniPending && phase < 3; ++phase) {
-        for (int i = 0; i < 400 && (rc = geni_i2c_poll(&g)) == GeniPending; ++i) IODelay(5);
+        for (int i = 0; i < 1200 && (rc = geni_i2c_poll(&g)) == GeniPending; ++i) IODelay(5);
         if (rc == GeniPending) rc = geni_i2c_timeout(&g);
     }
-    if (rc != GeniDone) return false;
+    if (rc != GeniDone) {
+        if (&b != &fsa) recoverBus(b);
+        return false;
+    }
     if (width) value = g.rx & (width == 2 ? 0xffffu : 0xffu);
     return true;
 }
@@ -128,7 +153,27 @@ bool sample(Bus &b, Cell &c) {
     if (!xfer(b, 0x55, 0x2c, 2, c.soc) || !xfer(b, 0x55, 0x08, 2, c.mv) ||
         !xfer(b, 0x55, 0x06, 2, c.deciKelvin) || !xfer(b, 0x55, 0x14, 2, raw)) return false;
     c.ma = (int16_t)raw;
-    return c.valid();
+    if (!c.valid()) return false;
+    unsigned rem = 0, full = 0;
+    if (xfer(b, 0x55, 0x10, 2, rem) && xfer(b, 0x55, 0x12, 2, full)) {
+        c.remMah = rem;
+        c.fullMah = full;
+    } else {
+        c.remMah = 0;
+        c.fullMah = 0;
+    }
+    return true;
+}
+bool sampleGauge(Bus &b, uint64_t pa, uint32_t vote, uint32_t mask, uint32_t halt, Cell &c) {
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        c = {};
+        if (prepare(b, pa, vote, mask, halt) && sample(b, c)) return true;
+        if (attempt == 0) {
+            recoverBus(b);
+            IOSleep(10);
+        }
+    }
+    return false;
 }
 void probeAmps() {
     if (!prepare(amps, 0xa98000, 0x52008, (15u << 18) | (1u << 28), 0x18754)) return;
@@ -174,55 +219,192 @@ extern "C" void wave4_amp_report(char *out, size_t n) {
 
 class XueyingBattery : public IOPMPowerSource {
     OSDeclareDefaultStructors(XueyingBattery)
+    void number(const char *key, int64_t value) {
+        const OSSymbol *symbol = OSSymbol::withCString(key);
+        OSNumber *n = OSNumber::withNumber((unsigned long long)value, 32);
+        if (symbol && n) setPSProperty(symbol, n);
+        OSSafeReleaseNULL(n);
+        OSSafeReleaseNULL(symbol);
+    }
+    void flag(const char *key, bool value) {
+        const OSSymbol *symbol = OSSymbol::withCString(key);
+        if (symbol) setPSProperty(symbol, value ? kOSBooleanTrue : kOSBooleanFalse);
+        OSSafeReleaseNULL(symbol);
+    }
+    void string(const char *key, const char *value) {
+        const OSSymbol *symbol = OSSymbol::withCString(key);
+        OSString *str = OSString::withCString(value);
+        if (symbol && str) setPSProperty(symbol, str);
+        OSSafeReleaseNULL(str);
+        OSSafeReleaseNULL(symbol);
+    }
 public:
     static void run(void *ctx, wait_result_t) {
         auto *self = static_cast<XueyingBattery *>(ctx);
         bool published = false;
+        bool serialPublished = false;
+        int rootAcSent = -1;
+        uint32_t cycles = 0, okSamples = 0, errCount = 0, toCount = 0;
+        unsigned lastSoc = 999;
+        int lastExt = -1, lastChg = -1, lastFull = -1;
+        unsigned ticksSinceUpdate = 0;
         unsigned probe = 1;
         PE_parse_boot_argn("amps", &probe, sizeof probe);
         if (probe) probeAmps();
         for (;;) {
             if (sheng_system_sleeping) {IOSleep(1000); continue;}
             Cell a = {}, b = {};
-            const bool first = prepare(mainGauge, 0x880000, 0x52010, 0x1f, 0x1e004) && sample(mainGauge, a);
-            const bool second = prepare(subGauge, 0x98c000, 0x52008, (3u << 7) | (1u << 13), 0x17058) && sample(subGauge, b);
+            const bool first = sampleGauge(mainGauge, 0x880000, 0x52010, 0x1f, 0x1e004, a);
+            const bool second = sampleGauge(subGauge, 0x98c000, 0x52008, (3u << 7) | (1u << 13), 0x17058, b);
             native_battery_raw[1] = first ? (int)a.soc : -1;
-            native_battery_raw[2] = a.mv;
+            native_battery_raw[2] = first ? (int)a.mv : 0;
             native_battery_raw[3] = second ? (int)b.soc : -1;
-            native_battery_raw[4] = b.mv;
+            native_battery_raw[4] = second ? (int)b.mv : 0;
             native_battery_raw[7] = first | (second << 1);
+            native_battery_stats[6] = (int32_t)(++cycles);
             uint64_t deadline = 0;
             if (first && second && a.canSource() && b.canSource())
                 clock_interval_to_deadline(12, 1000000000, &deadline);
             __atomic_store_n(&safeUntil, deadline, __ATOMIC_RELEASE);
-            if (first && second) {
-                unsigned soc = wave4::weighted(a.soc, b.soc), mv = wave4::weighted(a.mv, b.mv);
-                int ma = a.ma + b.ma, temp = (int)(a.deciKelvin > b.deciKelvin ? a.deciKelvin : b.deciKelvin) - 2731;
+            if (first || second) {
+                unsigned soc = wave4::combinedSoc(a, first, b, second);
+                unsigned mv = wave4::combinedMv(a, first, b, second);
+                int ma = (first ? a.ma : 0) + (second ? b.ma : 0);
+                unsigned maxDk = (first && second) ? (a.deciKelvin > b.deciKelvin ? a.deciKelvin : b.deciKelvin)
+                                                   : (first ? a.deciKelvin : b.deciKelvin);
+                int temp = wave4::tempCentiC(maxDk);
+                unsigned rawMah = 0, fullMah = 0;
+                wave4::combinedMah(a, first, b, second, soc, rawMah, fullMah);
                 int ext = wave4_external_power();
+                bool extConnected = (ext >= 0) ? (ext == 1) : (ma > 50);
+                bool isCharging = extConnected && ma > 15;
+                bool fullyCharged = extConnected && soc >= 100 && ma <= 15;
+                bool warn = !extConnected && soc <= 15;
+                bool crit = !extConnected && soc <= 5;
                 native_battery_stats[0] = 4;
-                native_battery_stats[5] = 1 | ((ext == 1) << 1) | ((ext == 1 && ma > 0) << 2);
-                native_battery_raw[0] = soc;
-                native_battery_stats[1] = soc;
-                native_battery_stats[2] = mv;
-                native_battery_raw[6] = ma;
+                native_battery_stats[1] = (int32_t)soc;
+                native_battery_stats[2] = (int32_t)mv;
                 native_battery_stats[3] = ma;
-                native_battery_raw[5] = temp;
                 native_battery_stats[4] = temp;
+                native_battery_stats[5] = 1 | (extConnected << 1) | (isCharging << 2) | (fullyCharged << 3);
+                native_battery_stats[7] = (int32_t)(++okSamples);
+                native_battery_stats[8] = (int32_t)(toCount | (errCount << 16));
+                native_battery_stats[11] = (int32_t)fullMah;
+                native_battery_stats[12] = (int32_t)wave4::kDesignMah;
+                native_battery_raw[0] = (int32_t)soc;
+                native_battery_raw[5] = temp;
+                native_battery_raw[6] = ma;
+                native_battery_raw[8] = 0;
                 self->setBatteryInstalled(true);
-                self->setMaxCapacity(100);
+                self->setExternalConnected(extConnected);
+                self->setExternalChargeCapable(extConnected);
+                self->flag("AppleRawExternalConnected", extConnected);
+                self->setIsCharging(isCharging);
+                self->flag("FullyCharged", fullyCharged);
+                self->setAtWarnLevel(warn);
+                self->setAtCriticalLevel(crit);
                 self->setCurrentCapacity(soc);
+                self->setMaxCapacity(100);
                 self->setVoltage(mv);
                 self->setAmperage(ma);
-                if (ext >= 0) self->setExternalConnected(ext == 1);
-                self->setIsCharging(ext == 1 && ma > 0);
-                self->setAtWarnLevel(soc <= 15);
-                self->setAtCriticalLevel(soc <= 5);
-                self->setProperty("GaugeDataValid", kOSBooleanTrue);
-                self->updateStatus();
+                self->setTimeRemaining(wave4::estimateTimeMinutes(isCharging, rawMah, fullMah, ma));
+                self->setAdapterInfo(extConnected ? 1 : 0);
+                if (!serialPublished) {
+                    if (const OSSymbol *ser = OSSymbol::withCString("XUEYING-BAT-0001")) {
+                        self->setSerial(const_cast<OSSymbol *>(ser));
+                        ser->release();
+                        serialPublished = true;
+                    }
+                }
+                self->string(kIOPMPSBatteryHealthKey, "Good");
+                self->number("PermanentFailureStatus", 0);
+                self->number("InstantAmperage", ma);
+                self->number("Temperature", temp);
+                self->number("AppleRawCurrentCapacity", rawMah);
+                self->number("AppleRawMaxCapacity", fullMah);
+                self->number("NominalChargeCapacity", fullMah);
+                self->number("DesignCapacity", wave4::kDesignMah);
+                if (OSDictionary *bdata = OSDictionary::withCapacity(6)) {
+                    const auto putNum = [&](const char *k, int64_t v) {
+                        OSNumber *n = OSNumber::withNumber((unsigned long long)v, 32);
+                        if (n) {bdata->setObject(k, n); n->release();}
+                    };
+                    putNum("DesignCapacity", wave4::kDesignMah);
+                    putNum("NominalChargeCapacity", fullMah);
+                    putNum("FullChargeCapacity", fullMah);
+                    putNum("CycleCount", 0);
+                    putNum("PermanentFailureStatus", 0);
+                    putNum("StateOfCharge", soc);
+                    if (const OSSymbol *key = OSSymbol::withCString("BatteryData")) {
+                        self->setPSProperty(key, bdata);
+                        key->release();
+                    }
+                    bdata->release();
+                }
+                if (OSDictionary *cdata = OSDictionary::withCapacity(3)) {
+                    const auto putNum = [&](const char *k, uint32_t v) {
+                        OSNumber *n = OSNumber::withNumber((unsigned long long)v, 32);
+                        if (n) {cdata->setObject(k, n); n->release();}
+                    };
+                    putNum("IsCharging", isCharging ? 1u : 0u);
+                    putNum("NotChargingReason", (!extConnected || isCharging) ? 0u : 1u);
+                    putNum("SlowChargingReason", 0u);
+                    if (const OSSymbol *key = OSSymbol::withCString("ChargerData")) {
+                        self->setPSProperty(key, cdata);
+                        key->release();
+                    }
+                    cdata->release();
+                }
+                if (OSDictionary *adapter = OSDictionary::withCapacity(4)) {
+                    if (OSNumber *family = OSNumber::withNumber(extConnected ? 0xe000400au : 0u, 32)) {
+                        adapter->setObject(kIOPMPSAdapterDetailsFamilyKey, family);
+                        family->release();
+                    }
+                    if (extConnected) {
+                        OSNumber *w = OSNumber::withNumber(5u, 32);
+                        OSNumber *vmv = OSNumber::withNumber(5000u, 32);
+                        OSNumber *vma = OSNumber::withNumber(1000u, 32);
+                        if (w) {adapter->setObject(kIOPMPSAdapterDetailsWattsKey, w); w->release();}
+                        if (vmv) {adapter->setObject(kIOPMPSAdapterDetailsVoltage, vmv); vmv->release();}
+                        if (vma) {adapter->setObject(kIOPMPSAdapterDetailsAmperageKey, vma); vma->release();}
+                    }
+                    if (const OSSymbol *key = OSSymbol::withCString(kIOPMPSAdapterDetailsKey)) {
+                        self->setPSProperty(key, adapter);
+                        key->release();
+                    }
+                    adapter->release();
+                }
+                if (ext >= 0) {
+                    const int ac = ext == 1 ? 1 : 0;
+                    if (sheng_power_policy_set_ac) sheng_power_policy_set_ac(ac);
+#if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
+                    if (IOPMrootDomain *root = IOService::getPMRootDomain()) {
+                        if (rootAcSent != ac) {
+                            rootAcSent = ac;
+                            root->receivePowerNotification(ac ? (kIOPMSetACAdaptorConnected | kIOPMSetValue)
+                                                              : kIOPMSetACAdaptorConnected);
+                        }
+                    }
+#endif
+                }
+                const bool edge = !published || soc != lastSoc || (int)extConnected != lastExt ||
+                                  (int)isCharging != lastChg || (int)fullyCharged != lastFull;
+                if (edge || ++ticksSinceUpdate >= 3) {
+                    self->updateStatus();
+                    ticksSinceUpdate = 0;
+                    lastSoc = soc;
+                    lastExt = (int)extConnected;
+                    lastChg = (int)isCharging;
+                    lastFull = (int)fullyCharged;
+                }
                 if (!published) {self->registerService(); published = true;}
             } else {
+                ++errCount;
+                if (mainGauge.geni.error == GeniErrTimeout || subGauge.geni.error == GeniErrTimeout)
+                    ++toCount;
                 native_battery_stats[0] = -2;
-                if (published) self->setProperty("GaugeDataValid", kOSBooleanFalse);
+                native_battery_stats[8] = (int32_t)(toCount | (errCount << 16));
+                native_battery_raw[8] = (int32_t)((mainGauge.geni.error << 8) | subGauge.geni.error);
             }
             IOSleep(5000);
         }

@@ -18,6 +18,7 @@ inline bool fsaXoClock(uint32_t cfg) {
 struct Cell {
     unsigned soc, mv, deciKelvin;
     int ma;
+    unsigned remMah = 0, fullMah = 0;
     bool valid() const {
         return soc <= 100 && mv >= 2500 && mv <= 4700 &&
                deciKelvin >= 2431 && deciKelvin <= 3531 && ma >= -15000 && ma <= 15000;
@@ -26,8 +27,42 @@ struct Cell {
         return valid() && soc > 15 && mv >= 3400 && deciKelvin >= 2731 && deciKelvin <= 3181;
     }
 };
+constexpr unsigned kDesignMah = 4805u;
 inline unsigned weighted(unsigned main, unsigned sub) {
     return (main * 69 + sub * 31 + 50) / 100;
+}
+inline int tempCentiC(unsigned maxDeciKelvin) {
+    return ((int)maxDeciKelvin - 2731) * 10;
+}
+inline unsigned combinedSoc(const Cell &a, bool hasA, const Cell &b, bool hasB) {
+    return (hasA && hasB) ? weighted(a.soc, b.soc) : (hasA ? a.soc : b.soc);
+}
+inline unsigned combinedMv(const Cell &a, bool hasA, const Cell &b, bool hasB) {
+    return (hasA && hasB) ? weighted(a.mv, b.mv) : (hasA ? a.mv : b.mv);
+}
+inline void combinedMah(const Cell &a, bool hasA, const Cell &b, bool hasB, unsigned soc,
+                        unsigned &remOut, unsigned &fullOut) {
+    if (hasA && hasB && a.fullMah >= 300u && b.fullMah >= 300u &&
+        a.fullMah <= 6000u && b.fullMah <= 6000u &&
+        a.remMah <= a.fullMah + 200u && b.remMah <= b.fullMah + 200u) {
+        fullOut = a.fullMah + b.fullMah;
+        remOut = a.remMah + b.remMah;
+        if (remOut > fullOut) remOut = fullOut;
+    } else {
+        fullOut = kDesignMah;
+        remOut = (kDesignMah * soc + 50u) / 100u;
+    }
+}
+inline int estimateTimeMinutes(bool charging, unsigned remMah, unsigned fullMah, int ma) {
+    if (charging && ma > 50 && fullMah > remMah) {
+        unsigned m = ((fullMah - remMah) * 60u) / (unsigned)ma;
+        return (int)(m < 1u ? 1u : (m > 6000u ? 6000u : m));
+    }
+    if (!charging && ma < -50 && remMah > 0u) {
+        unsigned m = (remMah * 60u) / (unsigned)(-ma);
+        return (int)(m < 1u ? 1u : (m > 6000u ? 6000u : m));
+    }
+    return 0xffff;
 }
 inline bool sourcePort(uint32_t status) {
     // UCSI connector status: attached, local source, USB, partner UFP or cable/UFP.

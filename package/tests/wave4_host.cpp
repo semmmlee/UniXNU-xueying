@@ -234,6 +234,28 @@ int main() {
         for (auto &slot : block)
             for (auto v : slot) assert(!v);
     assert(weighted(0,100) == 31 && weighted(100,0) == 69 && weighted(83,83) == 83);
+    assert(tempCentiC(3072) == 3410 && tempCentiC(2731) == 0);
+    Cell ga = {80, 4100, 3031, -500, 1900, 2400};
+    Cell gb = {60, 3900, 3051, -300, 1400, 2350};
+    assert(combinedSoc(ga, true, gb, true) == weighted(80, 60));
+    assert(combinedSoc(ga, true, gb, false) == 80);
+    assert(combinedSoc(ga, false, gb, true) == 60);
+    assert(combinedMv(ga, true, gb, true) == weighted(4100, 3900));
+    assert(combinedMv(ga, true, gb, false) == 4100);
+    assert(combinedMv(ga, false, gb, true) == 3900);
+    unsigned remMah = 0, fullMah = 0;
+    combinedMah(ga, true, gb, true, 74, remMah, fullMah);
+    assert(remMah == 3300 && fullMah == 4750);
+    combinedMah(ga, true, gb, false, 80, remMah, fullMah);
+    assert(fullMah == kDesignMah && remMah == (kDesignMah * 80u + 50u) / 100u);
+    Cell gc = {99, 4300, 3000, 100, 2500, 2400};
+    Cell gd = {99, 4300, 3000, 100, 2500, 2400};
+    combinedMah(gc, true, gd, true, 99, remMah, fullMah);
+    assert(fullMah == 4800 && remMah == 4800);
+    assert(estimateTimeMinutes(true, 2400, 4800, 1200) == 120);
+    assert(estimateTimeMinutes(false, 2400, 4800, -1200) == 120);
+    assert(estimateTimeMinutes(true, 2400, 4800, 10) == 0xffff);
+    assert(estimateTimeMinutes(false, 2400, 4800, -10) == 0xffff);
     Cell a = {16, 3800, 3000, -300};
     assert(a.canSource());
     a.soc = 15;
