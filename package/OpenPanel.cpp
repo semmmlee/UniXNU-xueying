@@ -241,7 +241,9 @@ extern "C" void open_cover_panel_off(void) {
         open_cover_stats[0] = 0;
         return;
     }
-    open_cover_stats[4] = open_cover_stats[5] = open_cover_stats[6] = -2;
+    open_cover_stats[4] = -2;
+    open_cover_stats[5] = -2;
+    open_cover_stats[6] = -2;
     if (!mdssGatesActive()) {
         open_cover_stats[1] = -1;
         open_cover_stats[0] = -1;
