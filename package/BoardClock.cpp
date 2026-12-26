@@ -74,7 +74,7 @@ bool mapWindow(Window &w, uint64_t base, uint64_t size) {
 
 uint32_t clockMode() {
     if (!gModeRead) {
-        uint32_t value = 0;
+        uint32_t value = 7;
         PE_parse_boot_argn("board-clock", &value, sizeof(value));
         gMode = value;
         gModeRead = true;

@@ -26,6 +26,7 @@ extern "C" {
 extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *) __attribute__((weak_import));
 extern "C" volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
 extern "C" uint32_t open_panel_is_dark(void) __attribute__((weak_import));
+extern "C" void sheng_display_standby_notify(bool off) __attribute__((weak_import));
 // [0] stage (1 mapped, 2 configured, 3 armed, -9 masked after an interrupt storm, other negatives: the step that failed), [1] interrupts, [2] reports, [3] pressed mask,
 // [4] power APID, [5] GPIO APID, [6] interrupts of other APIDs cleared, [7] PDC version, [8] last error, [9] spurious interrupts
 extern "C" {volatile int32_t native_buttons_stats[10];}
@@ -196,10 +197,12 @@ void buttonsThread(void *, wait_result_t) {
     if (!setup()) return;
     uint32_t seen = gEvents, last = 0;
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-    // macOS loginwindow ignores a power button press shorter than its 350 ms debounce; hold a brief tap to 420 ms so a short press sleeps.
+    // Short press (< 1.2 s) directly toggles OLED display standby without triggering macOS system sleep/lock.
+    // Long press (>= 1.2 s) forwards the Power key to macOS HID for Shutdown/Restart dialog.
     XueyingChord chord;
-    uint64_t powerHoldUntil = 0, powerHoldDelta = 0;
-    nanoseconds_to_absolutetime(420ull * NSEC_PER_MSEC, &powerHoldDelta);
+    bool prevPhysicalPower = false, powerPending = false, powerLongSent = false;
+    uint64_t powerDownAt = 0, longHoldDelta = 0;
+    nanoseconds_to_absolutetime(1200ull * NSEC_PER_MSEC, &longHoldDelta);
 #endif
     for (;;) {
         uint32_t mask = pressed();
@@ -214,33 +217,56 @@ void buttonsThread(void *, wait_result_t) {
             if (!sheng_sleep_swallow(&swallow, (mask & kReportPower) != 0)) mask &= ~kReportPower;
             __atomic_store_n(&gSwallowPower, swallow, __ATOMIC_RELEASE);
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-            powerHoldUntil = 0;
+            powerPending = false;
+            powerLongSent = false;
+            powerDownAt = 0;
 #endif
         }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
         const uint64_t nowAbs = mach_absolute_time();
         if (!swallow) {
-            if ((mask & kReportPower) && !(last & kReportPower)) {
+            if (physicalPower && !prevPhysicalPower) {
                 const bool panelDark =
                     (&native_legacy_panel_off && __atomic_load_n(&native_legacy_panel_off, __ATOMIC_ACQUIRE) != 0u) ||
                     (&open_panel_is_dark && open_panel_is_dark() != 0u);
                 if (panelDark) {
+                    if (&native_legacy_panel_off) __atomic_store_n(&native_legacy_panel_off, 0u, __ATOMIC_RELEASE);
+                    if (&sheng_display_standby_notify) sheng_display_standby_notify(false);
                     if (IOPMrootDomain *root = IOService::getPMRootDomain()) {
                         root->requestUserActive(root, "open power wake");
                     }
                     swallow = 1;
                     __atomic_store_n(&gSwallowPower, 1, __ATOMIC_RELEASE);
                     mask &= ~kReportPower;
-                    powerHoldUntil = 0;
+                    powerPending = false;
+                    powerLongSent = false;
+                    powerDownAt = 0;
                 } else {
-                    powerHoldUntil = nowAbs + powerHoldDelta;
+                    powerPending = true;
+                    powerLongSent = false;
+                    powerDownAt = nowAbs;
+                    mask &= ~kReportPower;
                 }
-            } else if (!(mask & kReportPower) && (last & kReportPower) && powerHoldUntil && nowAbs < powerHoldUntil) {
-                mask |= kReportPower;
-            } else if (!(mask & kReportPower) || nowAbs >= powerHoldUntil) {
-                if (!(mask & kReportPower)) powerHoldUntil = 0;
+            } else if (physicalPower && prevPhysicalPower && powerPending) {
+                if (!powerLongSent && nowAbs >= powerDownAt + longHoldDelta) {
+                    powerLongSent = true;
+                } else if (!powerLongSent) {
+                    mask &= ~kReportPower;
+                }
+            } else if (!physicalPower && prevPhysicalPower) {
+                if (powerPending && !powerLongSent) {
+                    if (&native_legacy_panel_off) __atomic_store_n(&native_legacy_panel_off, 1u, __ATOMIC_RELEASE);
+                    if (&sheng_display_standby_notify) sheng_display_standby_notify(true);
+                }
+                powerPending = false;
+                powerLongSent = false;
+                powerDownAt = 0;
+                mask &= ~kReportPower;
+            } else {
+                mask &= ~kReportPower;
             }
         }
+        prevPhysicalPower = physicalPower;
 #endif
         if (mask != last) {
             last = mask;
@@ -267,8 +293,8 @@ void buttonsThread(void *, wait_result_t) {
             }
         }
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
-        if (powerHoldUntil && (last & kReportPower) && !physicalPower) {
-            assert_wait_deadline((event_t)&gEvents, THREAD_UNINT, powerHoldUntil);
+        if (powerPending && !powerLongSent && physicalPower) {
+            assert_wait_deadline((event_t)&gEvents, THREAD_UNINT, powerDownAt + longHoldDelta);
         } else {
             assert_wait((event_t)&gEvents, THREAD_UNINT);
         }
