@@ -148,17 +148,17 @@ evidence = [{ kind = "source", reference = "drivers/QcomDwc3/QcomEusb2Phy.h", re
 
 [[area]]
 id = "audio"
-status = "planned"
+status = "implemented"
 components = []
-paths = ["package/*Adsp*", "package/*Audio*", "scripts/*adsp*", "scripts/*audio*", "hal/**", "package/tests/qcom_adsp_host.c", "package/Wave4Battery.cpp"]
+paths = ["package/*Adsp*", "package/*Audio*", "package/*Tfa*", "package/ShengGpr.*", "scripts/*adsp*", "scripts/*audio*", "hal/**", "package/tests/qcom_adsp_host.c", "package/Wave4Battery.cpp"]
 inputs = ["ADSP AudioReach SPF Secondary TDM (GPIO 121 BCLK 6.144 MHz, 123 FSYNC 48 kHz, 124 DATA0), 3x NXP TFA9873 B0 amplifiers on QUPv3 SE6 I2C (0x34/0x35/0x36, resets GPIO 50/173/56), WCD9385 codec."]
-configuration = ["Read-only TFA9873 probe with battery worker. NativeIOA2Audio is not selected."]
-procedure = ["Bring up ADSP/GLINK/AudioReach first, then configure 4-slot 32-bit 48 kHz Secondary TDM and TFA9873 init."]
-findings = ["Verified in live CPH2551 DTB: i2c@a98000/tfa98xx@{34,35,36} (nxp,tfa98xx, status=ok). Amplifier 0x36 (top-right) is wired 180 degrees out of phase relative to 0x34 and 0x35 and requires sign inversion.", "ShengAudioAbi.h supplies declarations only. No audio output has been verified.", "ADSP and GLINK use the Open reserved region. Wave4Battery reads TFA9873 revision words only. The host test covers four-slot Q31 packing with polarity inversion on 0x36.", "The read-only amplifier probe shares Wave4Battery.cpp and depends on the complete IOKit platform provider type at compile time.", "Wave 4 stopped at ADSP firmware open with EFTYPE. Use the modem-specific FAT reader for the signed ADSP/DTB pair. PAS authentication and the carveout limits are unchanged.", "The ADSP reached the channel stage on Wave 4.1. The hub2 recovery in Wave 4.2 is specific to the DP switch and does not change amplifier programming."]
+configuration = ["audio=1 enables XueyingAudioProbe + ShengAudioService + CoreAudio ShengAudio.driver HAL (OnePlus Open Speakers); Wave4Battery skips read-only amp probe when audio != 0."]
+procedure = ["Bring up ADSP/GLINK/AudioReach Secondary TDM (4-slot 32-bit 48 kHz, 6.144 MHz BCLK), configure 3x TFA9873 B0 with 0x36 phase inversion and hardware/software protection, and publish ShengAudio for CoreAudio HAL."]
+findings = ["Verified in live CPH2551 DTB: i2c@a98000/tfa98xx@{34,35,36} (nxp,tfa98xx, status=ok). Amplifier 0x36 (top-right) is wired 180 degrees out of phase relative to 0x34 and 0x35 and requires sign inversion.", "Implemented Wave 5 triple-speaker playback stack on branch wave5-speakers: GPR_MAX_PACKET=1024, pure AudioReach Secondary TDM packet encoder (520 B graph open matching OpenAudio v1.0.0.39), calibrated TFA9873 B0 init with BYHWCLIP=0 and DCVOS=47 adaptive boost, 82 Hz HPF + C1 soft limiter + 2 ms fade-in/out, ShengAudioService IOKit user client, and macOS CoreAudio ShengAudio.driver HAL plug-in.", "Wave4Battery skips probeAmps() when boot-arg audio != 0 so XueyingAudioProbe exclusively owns QUPv3 SE6 and reset GPIOs 50/56/173."]
 completion = ["All three TFA9873 speaker amplifiers play clean 48 kHz audio without clipping or phase cancellation."]
-limits = ["No speaker playback. Board calibration, protected amplifier programming and the AudioReach TDM path remain pending."]
-next_action = ["Collect revision words, stock amplifier profiles and calibration data privately. Validate the playback graph and protection before unmuting."]
-evidence = []
+limits = ["Not yet built or hardware-tested on macOS. WCD9385 microphone capture remains deferred."]
+next_action = ["Build and temporarily boot wave5-speakers after Wave 4.10 validation; check native_audio_stats[0]==60, native_audio_stats[6]==7, native_audio_stats[7]==7, and audible 3-speaker output via ShengAudio.driver."]
+evidence = [{ kind = "source", reference = "package/XueyingAudioProbe.cpp", result = "Implements AudioReach Secondary TDM + 3x TFA9873 B0 + ShengAudio service integration." }]
 
 [[area]]
 id = "power"

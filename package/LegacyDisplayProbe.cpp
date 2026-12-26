@@ -594,6 +594,7 @@ extern "C" int sheng_ext_display_attach(void) {
 }
 extern "C" void sheng_adsp_probe(void);
 extern "C" void xueying_sensors_start(void);
+extern "C" void sheng_audio_probe(void);
 extern "C" void sheng_usb_probe(void);
 extern "C" void sheng_backlight_probe(void);
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
@@ -694,6 +695,7 @@ void native_legacy_display_late_probe(void) {
     sheng_dp_probe();
     sheng_adsp_probe();
     xueying_sensors_start();
+    sheng_audio_probe();
     sheng_backlight_probe();
     sheng_buttons_probe();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX

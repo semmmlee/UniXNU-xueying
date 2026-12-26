@@ -154,7 +154,6 @@ kernel_args = [
   "debug=0x14e",
   "log=1",
   "sheng-log=1",
-  "log-display=1",
   "log-wifi=1",
   "log-input=1",
   "kt_fixed_zones=120",
@@ -213,6 +212,7 @@ kernel_args = [
   "ethernet=1",
   "usb=1",
   "adsp=2",
+  "audio=1",
   "dp=3",
   "log-power=1",
   "log-audio=1",
@@ -247,6 +247,8 @@ wifi_target = "macos27"
 wifi_bin_prefix = "bin"
 bluetooth_tool = "scripts/build-bluetooth-userspace.py"
 bluetooth_target = "macos27"
+audio_tool = "scripts/build-sheng-audio-hal.py"
+audio_target = "arm64e-apple-macos27.0"
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 
 [payload.adt]

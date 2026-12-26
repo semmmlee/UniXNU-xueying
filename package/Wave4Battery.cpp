@@ -248,9 +248,10 @@ public:
         unsigned lastSoc = 999;
         int lastExt = -1, lastChg = -1, lastFull = -1;
         unsigned ticksSinceUpdate = 0;
-        unsigned probe = 1;
+        unsigned probe = 1, audio = 0;
         PE_parse_boot_argn("amps", &probe, sizeof probe);
-        if (probe) probeAmps();
+        PE_parse_boot_argn("audio", &audio, sizeof audio);
+        if (probe && !audio) probeAmps();
         for (;;) {
             if (sheng_system_sleeping) {IOSleep(1000); continue;}
             Cell a = {}, b = {};

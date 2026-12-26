@@ -6,6 +6,8 @@
 #include "../ButtonChord.h"
 #include "../ThermalOpen.h"
 #include "../XueyingAudio.h"
+#include "../XueyingTfa9873.h"
+#include "../XueyingAudioReach.h"
 #include "../ShengDpCore.h"
 #include "../../drivers/QcomDwc3/QcomUcsi.h"
 
@@ -233,6 +235,35 @@ int main() {
     for (auto &block : pcm.samples)
         for (auto &slot : block)
             for (auto v : slot) assert(!v);
+    {
+        xueying_audio::DspState dsp = {};
+        dsp.fadeInRem = xueying_audio::periodFrames;
+        int16_t ring[192];
+        for (unsigned i = 0; i < 96; ++i) { ring[2 * i] = 16000; ring[2 * i + 1] = -16000; }
+        xueying_audio::processS16ToPeriod(dsp, pcm, ring, 96, 0, false);
+        assert(pcm.samples[0][0][0] == 0 && pcm.samples[0][1][0] == 0);
+        assert(pcm.samples[1][0][47] == -pcm.samples[1][2][47]);
+        assert(pcm.samples[1][3][47] == 0);
+        assert(xueying_audio::softLimit(0x5C000000LL) == 0x5C000000);
+        assert(xueying_audio::softLimit(0x7fffffffLL) <= 0x6E000000);
+        assert(xueying_audio::softLimit(-0x7fffffffLL) >= -0x6E000000);
+        xueying_audio::fillFadeOutPeriod(dsp, pcm);
+        assert(pcm.samples[1][0][47] == 0 && pcm.samples[1][1][47] == 0);
+        assert(dsp.lastOut[0] == 0 && dsp.lastOut[1] == 0);
+        assert(tfa9873_be16_decode(0x730Bu) == 0x0B73u);
+        uint8_t enc[3] = {};
+        tfa9873_be16_encode(0x20u, 0x40C7u, enc);
+        assert(enc[0] == 0x20u && enc[1] == 0x40u && enc[2] == 0xC7u);
+        assert(tfa9873_is_pwdn(0x0000u) && !tfa9873_is_pwdn(0x0048u));
+        assert(tfa9873_is_locked(0x0040u, 0x6040u, 0x0048u));
+        assert(!tfa9873_needs_reinit(0x0040u, 0x40C7u, 0x047Cu, 0x1183u));
+        assert(tfa9873_needs_reinit(0x0041u, 0x40C7u, 0x047Cu, 0x1183u));
+        uint8_t pkt[GPR_MAX_PACKET] = {};
+        assert(xar_open_tdm_graph(pkt, sizeof pkt, 0x2001u, 1u) == 520u);
+        assert(xar_cfg_tdm_intf(pkt, sizeof pkt, 0x2001u, 2u) > GPR_HEADER_BYTES);
+        assert(xar_prm_clock_req(pkt, sizeof pkt, 0x2001u, 3u, XAR_CLK_SEC_TDM_I, XAR_TDM_BCLK_HZ, 1u, 0u) > GPR_HEADER_BYTES);
+        assert(xar_write(pkt, sizeof pkt, 0x2001u, 4u, 0x1d0000000ULL, 0x1234u, 1536u) == 68u);
+    }
     assert(weighted(0,100) == 31 && weighted(100,0) == 69 && weighted(83,83) == 83);
     assert(tempCentiC(3072) == 3410 && tempCentiC(2731) == 0);
     Cell ga = {80, 4100, 3031, -500, 1900, 2400};

@@ -43,6 +43,9 @@ def main():
                        'FairPlayIdentity.cpp FairPlayIdentity.h ShengEthernet.cpp WifiAwdlIoucRing.h '
                        'UsbProbe.cpp QcomRpmh.c QcomRpmh.h AppsSmmuLock.h '
                        'Wave4.cpp Wave4Port.h Wave4Policy.h Wave4Battery.cpp AdspProbe.cpp AdspFirmware.c ShengAdsp.h '
+                       'ShengGpr.c ShengGpr.h XueyingAudioReach.c XueyingAudioReach.h ShengAudioAbi.h '
+                       'ShengAudioClient.h ShengAudioStream.h ShengAudioService.cpp XueyingAudio.h '
+                       'XueyingTfa9873.h XueyingAudioProbe.cpp '
                        'QcomScm.h QcomQmp.c QcomQmp.h QcomGlink.c QcomGlink.h QcomSmem.c QcomSmem.h '
                        'QcomSmp2p.c QcomSmp2p.h GeniI2c.c GeniI2c.h ShengExternalDisplay.cpp '
                        'ShengDp.cpp ShengDp.h ShengDpCore.h ShengQmpDpTables.h '
@@ -66,6 +69,8 @@ def main():
                 'scripts/prepare-sheng-gpu-smmu.py', 'scripts/prepare-sheng-gmu-votes.py',
                 'scripts/build-ath12k-wifi.py', 'scripts/build-qca-bluetooth.py',
                 'scripts/build-wifi-userspace.py', 'scripts/build-bluetooth-userspace.py',
+                'scripts/build-sheng-audio-hal.py', 'scripts/install-audio-hal-macos.sh',
+                'hal/ShengAudioPlugIn.c', 'hal/Info.plist', 'hal/ShengAudioVolume.h', 'hal/ShengAudioMic.h',
                 'scripts/sheng_wifi_bdf.py', 'scripts/stage-bluetooth-firmware.py',
                 'scripts/hid-device-26C5035r.json', 'scripts/build-xueying-source-drivers.py'):
         require((DEVICE / rel).is_file(), f'Missing Wave-2/3 input {rel}')

@@ -545,6 +545,7 @@ for stem, extra in [
     ('ShengPowerPolicy', ()),
     ('BacklightProbe', ()),
     ('OpenPanel', ()),
+    ('XueyingAudioProbe', ()),
     ('CpuFreqProbe', ()),
     ('ThermalProbe', ()),
     ('BoardClock', ()),
@@ -563,6 +564,7 @@ for stem, extra in [
     ('Wave4Battery', ()),
     ('ThermalLevel', ()),
     ('AppleARMBacklight', ()),
+    ('ShengAudioService', ()),
 ]:
     compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
     run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol=__GLOBAL__sub_I_{stem}.cpp',
@@ -571,7 +573,7 @@ for stem, extra in [
 
 compile_c(KITS / 'AdspFirmware.c', board_dir / 'AdspFirmware.o', 'bsd/DEVELOPMENT/kern_exec.o.json')
 board_objects.append(board_dir / 'AdspFirmware.o')
-for stem in ('GeniI2c', 'QcomSmem', 'QcomSmp2p', 'QcomQmp', 'QcomGlink', 'QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot'):
+for stem in ('GeniI2c', 'QcomSmem', 'QcomSmp2p', 'QcomQmp', 'QcomGlink', 'QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot', 'ShengGpr', 'XueyingAudioReach'):
     compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
     board_objects.append(board_dir / (stem + '.o'))
 
@@ -943,6 +945,11 @@ sources = [
     KITS / 'QcomSmp2p.c', KITS / 'QcomSmp2p.h', KITS / 'QcomGlink.c',
     KITS / 'QcomGlink.h', KITS / 'QcomQmp.c', KITS / 'QcomQmp.h',
     KITS / 'Wave4.cpp', KITS / 'Wave4Battery.cpp', KITS / 'Wave4Policy.h',
+    KITS / 'ShengGpr.c', KITS / 'ShengGpr.h',
+    KITS / 'XueyingAudioReach.c', KITS / 'XueyingAudioReach.h',
+    KITS / 'ShengAudioAbi.h', KITS / 'ShengAudioClient.h', KITS / 'ShengAudioStream.h',
+    KITS / 'ShengAudioService.cpp', KITS / 'XueyingAudio.h',
+    KITS / 'XueyingTfa9873.h', KITS / 'XueyingAudioProbe.cpp',
     USB / 'QcomQmpUsb3.h', USB / 'QcomDwc3.cpp', USB / 'QcomEusb2Phy.h', USB / 'QcomUcsi.h',
     KITS / 'UsbProbe.cpp',
     KITS / 'ShengEthernet.cpp',
