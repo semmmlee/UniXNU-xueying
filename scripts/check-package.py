@@ -47,6 +47,7 @@ def main():
                        'QcomSmp2p.c QcomSmp2p.h GeniI2c.c GeniI2c.h ShengExternalDisplay.cpp '
                        'ShengDp.cpp ShengDp.h ShengDpCore.h ShengQmpDpTables.h '
                        'ShengPowerPolicy.cpp ShengPowerPolicy.h '
+                       'BacklightProbe.cpp OpenPanel.cpp AppleARMBacklight.cpp '
                        'HidInputProbe.cpp ButtonProbe.cpp ButtonChord.h ShengSleep.h '
                        'TouchBoard.h TouchProbe.cpp GoodixGt9966.c GoodixGt9966.h '
                        'CpuFreqProbe.cpp ThermalOpen.h ThermalProbe.cpp ThermalLevel.cpp BoardClock.cpp '

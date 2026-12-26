@@ -420,7 +420,6 @@ XUEYING_OPT bool native_dpu_ubwc_ready(void) {return false;}
 XUEYING_OPT void native_dpu_set_scanout_slot(unsigned, uint64_t) {}
 XUEYING_OPT bool native_dpu_retain_ubwc_companion(uint64_t, IOMemoryDescriptor **, uint32_t *, uint32_t *, uint32_t *, uint32_t *) {return false;}
 XUEYING_OPT bool native_dpu_ubwc_companion_matches(uint64_t, const IOMemoryDescriptor *, bool) {return false;}
-XUEYING_OPT void sheng_display_standby_notify(bool) {}
 XUEYING_OPT void sheng_display_standby_wait_awake(void) {}
 XUEYING_OPT volatile uint32_t native_keyboard_lid_closed;
 XUEYING_OPT volatile uint32_t native_legacy_panel_off;
@@ -449,7 +448,6 @@ XUEYING_OPT int native_ufs_extra_fault(uint32_t *) {return -1;}
 XUEYING_OPT volatile uint32_t native_ufs_extra_atos[8];
 XUEYING_OPT volatile uint32_t native_ufs_extra_iova;
 XUEYING_OPT volatile uint32_t native_ufs_extra_bytes;
-XUEYING_OPT void sheng_backlight_policy_refresh(void) {}
 #undef XUEYING_OPT
 }
 ''')
@@ -545,6 +543,8 @@ for stem, extra in [
     ('Wave4', ()),
     ('ShengDp', ('-Oz',)),
     ('ShengPowerPolicy', ()),
+    ('BacklightProbe', ()),
+    ('OpenPanel', ()),
     ('CpuFreqProbe', ()),
     ('ThermalProbe', ()),
     ('BoardClock', ()),
@@ -562,6 +562,7 @@ for stem, extra in [
     ('WifiNet', ('-I', str(WIFI / 'include'))),
     ('Wave4Battery', ()),
     ('ThermalLevel', ()),
+    ('AppleARMBacklight', ()),
 ]:
     compile_cpp(KITS / (stem + '.cpp'), board_dir / (stem + '.o'), extra)
     run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func', f'--globalize-symbol=__GLOBAL__sub_I_{stem}.cpp',
@@ -917,6 +918,7 @@ sources = [
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreEvents.cpp',
     ROOT / 'drivers/AppleKeyStoreState/NativeKeyStoreIdentityFile.h',
     KITS / 'ShengPowerPolicy.cpp', KITS / 'ShengPowerPolicy.h',
+    KITS / 'BacklightProbe.cpp', KITS / 'OpenPanel.cpp', KITS / 'AppleARMBacklight.cpp',
     KITS / 'CpuFreqProbe.cpp', KITS / 'CpuFreqSnapshot.h', KITS / 'ThermalOpen.h',
     KITS / 'ThermalProbe.cpp', KITS / 'ThermalProbe.h', KITS / 'ThermalPolicy.h',
     KITS / 'ThermalLevel.cpp', KITS / 'ThermalLevel.h',

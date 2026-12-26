@@ -24,6 +24,8 @@ extern "C" {
 }
 
 extern "C" int armcpu_spi_attach(uint32_t, bool, void (*)(void *), void *, uint32_t *, uint64_t *) __attribute__((weak_import));
+extern "C" volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
+extern "C" uint32_t open_panel_is_dark(void) __attribute__((weak_import));
 // [0] stage (1 mapped, 2 configured, 3 armed, -9 masked after an interrupt storm, other negatives: the step that failed), [1] interrupts, [2] reports, [3] pressed mask,
 // [4] power APID, [5] GPIO APID, [6] interrupts of other APIDs cleared, [7] PDC version, [8] last error, [9] spurious interrupts
 extern "C" {volatile int32_t native_buttons_stats[10];}
@@ -219,7 +221,20 @@ void buttonsThread(void *, wait_result_t) {
         const uint64_t nowAbs = mach_absolute_time();
         if (!swallow) {
             if ((mask & kReportPower) && !(last & kReportPower)) {
-                powerHoldUntil = nowAbs + powerHoldDelta;
+                const bool panelDark =
+                    (&native_legacy_panel_off && __atomic_load_n(&native_legacy_panel_off, __ATOMIC_ACQUIRE) != 0u) ||
+                    (&open_panel_is_dark && open_panel_is_dark() != 0u);
+                if (panelDark) {
+                    if (IOPMrootDomain *root = IOService::getPMRootDomain()) {
+                        root->requestUserActive(root, "open power wake");
+                    }
+                    swallow = 1;
+                    __atomic_store_n(&gSwallowPower, 1, __ATOMIC_RELEASE);
+                    mask &= ~kReportPower;
+                    powerHoldUntil = 0;
+                } else {
+                    powerHoldUntil = nowAbs + powerHoldDelta;
+                }
             } else if (!(mask & kReportPower) && (last & kReportPower) && powerHoldUntil && nowAbs < powerHoldUntil) {
                 mask |= kReportPower;
             } else if (!(mask & kReportPower) || nowAbs >= powerHoldUntil) {

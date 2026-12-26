@@ -193,6 +193,7 @@ kernel_args = [
   "touch-split=1",
   "touch-flip=6",
   "buttons=1",
+  "backlight=1",
   "timebase-hz=24000000",
   "vm_compression_limit=163840",
   "ci-mps=0",

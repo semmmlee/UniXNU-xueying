@@ -263,20 +263,28 @@ static void *gTouchSinkContext;
 // Default 5 (swap XY then flip X -> (32767 - y, x)): rotates 22680x24400 GT9966 panel 90 deg CW onto 2440x2268 landscape.
 unsigned gFlip = 5u;
 
+extern "C" volatile uint32_t native_legacy_panel_off __attribute__((weak_import));
+
 void publish(const struct gt9966_frame &frame) {
     int ids[TOUCH_SLOTS], xs[TOUCH_SLOTS], ys[TOUCH_SLOTS];
     unsigned count = 0;
-    for (unsigned id = 0; id < GT9966_MAX_CONTACTS && count < TOUCH_SLOTS; ++id) {
-        const struct gt9966_contact &c = frame.contact[id];
-        if (!c.active) continue;
-        int x = c.x, y = c.y;
-        if (gFlip & 4u) {const int t = x; x = y; y = t;}
-        if (gFlip & 1u) x = 32767 - x;
-        if (gFlip & 2u) y = 32767 - y;
-        ids[count] = static_cast<int>(id) + 1;
-        xs[count] = static_cast<int>((int64_t)x * (TB_HID_X_MAX - 1) / 32767);
-        ys[count] = static_cast<int>((int64_t)y * (TB_HID_Y_MAX - 1) / 32767);
-        ++count;
+    const bool panelOff = (&native_legacy_panel_off &&
+                           __atomic_load_n(&native_legacy_panel_off, __ATOMIC_ACQUIRE) != 0u);
+    if (panelOff) {
+        if (native_touch_count == 0) return;
+    } else {
+        for (unsigned id = 0; id < GT9966_MAX_CONTACTS && count < TOUCH_SLOTS; ++id) {
+            const struct gt9966_contact &c = frame.contact[id];
+            if (!c.active) continue;
+            int x = c.x, y = c.y;
+            if (gFlip & 4u) {const int t = x; x = y; y = t;}
+            if (gFlip & 1u) x = 32767 - x;
+            if (gFlip & 2u) y = 32767 - y;
+            ids[count] = static_cast<int>(id) + 1;
+            xs[count] = static_cast<int>((int64_t)x * (TB_HID_X_MAX - 1) / 32767);
+            ys[count] = static_cast<int>((int64_t)y * (TB_HID_Y_MAX - 1) / 32767);
+            ++count;
+        }
     }
     trackStrokes(count, ids, xs, ys);
     native_touch_seq = native_touch_seq + 1;
