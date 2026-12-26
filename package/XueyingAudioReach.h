@@ -45,14 +45,28 @@ extern "C" {
 #define XAR_M_GAIN    0x4202u
 #define XAR_M_TDM     0x4203u
 
-#define XAR_MOD_WR_SHMEM  0x07001000u
-#define XAR_MOD_GAIN      0x07001002u
-#define XAR_MOD_TDM_SINK  0x0700100Eu
+#define XAR_MOD_WR_SHMEM          0x07001000u
+#define XAR_MOD_RD_SHMEM          0x07001001u
+#define XAR_MOD_GAIN              0x07001002u
+#define XAR_MOD_PCM_CNV           0x07001003u
+#define XAR_MOD_PCM_ENC           0x07001004u
+#define XAR_MOD_TDM_SINK          0x0700100Eu
+#define XAR_MOD_CODEC_DMA_SOURCE  0x07001024u
 
-#define XAR_HW_LPASS_CORE 1u
-#define XAR_CLK_SEC_TDM_I 0x202u
-#define XAR_CLK_SEC_TDM_E 0x102u
-#define XAR_TDM_BCLK_HZ   6144000u
+/* WCD9385 TX SoundWire capture graph IDs (disjoint from speaker 0x4001/0x4002). */
+#define XAR_SG_CAPTURE            0x4e03u
+#define XAR_SG_MIC                0x4e07u
+#define XAR_IID_MIC_DMA           0x6070u
+#define XAR_IID_CAP_CNV           0x6022u
+#define XAR_IID_CAP_ENC           0x6023u
+#define XAR_IID_CAP_SHMEM         0x6024u
+
+#define XAR_HW_LPASS_CORE         1u
+#define XAR_HW_DCODEC             2u
+#define XAR_CLK_SEC_TDM_I         0x202u
+#define XAR_CLK_SEC_TDM_E         0x102u
+#define XAR_CLK_TX_CORE_MCLK      0x30cu
+#define XAR_TDM_BCLK_HZ           6144000u
 
 /* PRM / APM packet builders (return packet size in bytes, or 0 on overflow). */
 uint32_t xar_prm_hw_vote(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
@@ -77,6 +91,17 @@ uint32_t xar_mem_unmap(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token
                        uint32_t handle);
 uint32_t xar_write(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
                    uint64_t dsp_addr, uint32_t handle, uint32_t bytes);
+
+uint32_t xar_open_mic_device(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token);
+uint32_t xar_config_mic_device(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                               uint32_t rate, uint16_t bits, uint16_t channels, uint32_t channel_mask);
+uint32_t xar_open_capture_stream(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token);
+uint32_t xar_config_capture_stream(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                                   uint32_t rate, uint16_t bits, uint16_t channels);
+uint32_t xar_mic_graph_cmd(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                           uint32_t opcode, uint32_t sg);
+uint32_t xar_read(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                  uint64_t dsp_addr, uint32_t handle, uint32_t bytes);
 
 /* Answer types shared with ShengAudioStream.h. */
 typedef struct {

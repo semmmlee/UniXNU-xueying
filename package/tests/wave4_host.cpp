@@ -263,6 +263,12 @@ int main() {
         assert(xar_cfg_tdm_intf(pkt, sizeof pkt, 0x2001u, 2u) > GPR_HEADER_BYTES);
         assert(xar_prm_clock_req(pkt, sizeof pkt, 0x2001u, 3u, XAR_CLK_SEC_TDM_I, XAR_TDM_BCLK_HZ, 1u, 0u) > GPR_HEADER_BYTES);
         assert(xar_write(pkt, sizeof pkt, 0x2001u, 4u, 0x1d0000000ULL, 0x1234u, 1536u) == 68u);
+        assert(xar_open_mic_device(pkt, sizeof pkt, 0x2001u, 5u) > GPR_HEADER_BYTES);
+        assert(xar_config_mic_device(pkt, sizeof pkt, 0x2001u, 6u, 48000u, 16u, 1u, 1u) > GPR_HEADER_BYTES);
+        assert(xar_open_capture_stream(pkt, sizeof pkt, 0x2001u, 7u) > GPR_HEADER_BYTES);
+        assert(xar_config_capture_stream(pkt, sizeof pkt, 0x2001u, 8u, 48000u, 16u, 1u) > GPR_HEADER_BYTES);
+        assert(xar_mic_graph_cmd(pkt, sizeof pkt, 0x2001u, 9u, AR_OP_GRAPH_START, XAR_SG_MIC) > GPR_HEADER_BYTES);
+        assert(xar_read(pkt, sizeof pkt, 0x2001u, 10u, 0x1d0008000ULL, 0x1234u, 960u) == 56u);
     }
     assert(weighted(0,100) == 31 && weighted(100,0) == 69 && weighted(83,83) == 83);
     assert(tempCentiC(3072) == 3410 && tempCentiC(2731) == 0);

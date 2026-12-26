@@ -604,6 +604,8 @@ bool enterHost() {
     return done;
 }
 bool enterRole(int role) {
+    IOLog("qcom-dwc3: enter role=%d ucsi_valid=%d conn=%d usb=%d partner=%d status=0x%08x\n",
+          role, gUcsi.status_valid, gUcsi.connected, gUcsi.usb, gUcsi.partner, gUcsi.status);
     if (role == kRoleNone) return true;
     followOrientation();
     setCoreRole(role);
@@ -671,6 +673,16 @@ void hostStats() {
         (progress.seen ? 1u : 0u) | (progress.identity ? 2u : 0u) |
         (progress.registered ? 4u : 0u) | (progress.interfaces ? 8u : 0u) |
         (progress.media ? 16u : 0u) | (!progress.budget ? 32u : 0u);
+    static uint32_t lastHostSig = 0u, lastHostId = 0u;
+    const uint32_t sig = (progress.seen & 0xffu) | ((progress.registered & 0xffu) << 8) |
+                         ((progress.interfaces & 0xffu) << 16) | ((progress.media & 0xffu) << 24);
+    if (sig != lastHostSig || progress.identity != lastHostId) {
+        lastHostSig = sig;
+        lastHostId = progress.identity;
+        IOLog("qcom-dwc3: host seen=%u reg=%u intf=%u media=%u id=%08x portsc=%08x/%08x\n",
+              progress.seen, progress.registered, progress.interfaces, progress.media,
+              progress.identity, op[0x400 / 4], op[0x410 / 4]);
+    }
 }
 void roleThread(void *, wait_result_t) {
     for (;;) {

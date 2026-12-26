@@ -307,6 +307,175 @@ uint32_t xar_write(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
     return finish_gpr(&w);
 }
 
+/* --- WCD9385 TX SoundWire capture graph builders (match ShengAudioReach.c byte-for-byte) --- */
+#define XAR_PARAM_SG_CONFIG       0x08001001u
+#define XAR_PARAM_CONT_CONFIG     0x08001000u
+#define XAR_PARAM_MODULE_LIST     0x08001002u
+#define XAR_PARAM_MODULE_PROP     0x08001003u
+#define XAR_PARAM_MODULE_CONN     0x08001004u
+#define XAR_PARAM_SG_LIST         0x08001005u
+#define XAR_PROP_SG_PERF          0x0800100Eu
+#define XAR_PROP_SG_DIR           0x0800100Fu
+#define XAR_PROP_SG_SCENARIO      0x08001010u
+#define XAR_PROP_CONT_CAPS        0x08001011u
+#define XAR_PROP_CONT_POS         0x08001012u
+#define XAR_PROP_CONT_STACK       0x08001013u
+#define XAR_PROP_CONT_DOMAIN      0x08001014u
+#define XAR_PROP_PORT_INFO        0x08001015u
+#define XAR_PARAM_HW_EP_MF        0x08001017u
+#define XAR_PARAM_FRAME_FACTOR    0x08001018u
+#define XAR_PARAM_PCM_OUTPUT      0x08001008u
+#define XAR_PARAM_CODEC_DMA_INTF  0x08001063u
+#define XAR_PARAM_HW_EP_PWR_MODE  0x08001176u
+#define XAR_CONTAINER_GC          0x0B001001u
+#define XAR_MEDIA_PCM             0x09001000u
+
+static uint32_t xar_param_begin(W *w, uint32_t iid, uint32_t pid) {
+    const uint32_t at = w->n;
+    put32(w, iid); put32(w, pid); put32(w, 0u); put32(w, 0u);
+    return at;
+}
+static void xar_param_end(W *w, uint32_t at) {
+    pad8_from(w, at);
+    set32(w, at + 8u, w->n - at - PARAM_HEADER);
+}
+
+typedef struct { uint32_t module, iid, inputs, outputs; } XarMod;
+typedef struct { uint32_t from, to; } XarLink;
+
+static uint32_t xar_open_single_sg(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                                   uint32_t sg_id, const XarMod *mods, unsigned nmods,
+                                   const XarLink *links, unsigned nlinks) {
+    W w;
+    begin_gpr(&w, out, cap, port, AR_APM_IID, token, AR_OP_GRAPH_OPEN);
+    const uint32_t cmd = begin_apm(&w);
+    uint32_t at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_SG_CONFIG);
+    put32(&w, 1u);
+    put32(&w, sg_id); put32(&w, 3u);
+    put32(&w, XAR_PROP_SG_PERF); put32(&w, 4u); put32(&w, 2u);     /* PERF_LOW_LATENCY */
+    put32(&w, XAR_PROP_SG_DIR); put32(&w, 4u); put32(&w, 1u);      /* DIR_TX */
+    put32(&w, XAR_PROP_SG_SCENARIO); put32(&w, 4u); put32(&w, 2u); /* SCENARIO_RECORD */
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_CONT_CONFIG);
+    put32(&w, 1u);
+    put32(&w, sg_id); put32(&w, 4u);
+    put32(&w, XAR_PROP_CONT_CAPS); put32(&w, 8u); put32(&w, 1u); put32(&w, XAR_CONTAINER_GC);
+    put32(&w, XAR_PROP_CONT_POS); put32(&w, 4u); put32(&w, 4u);    /* POS_GLOBAL_DEV */
+    put32(&w, XAR_PROP_CONT_STACK); put32(&w, 4u); put32(&w, 8192u);
+    put32(&w, XAR_PROP_CONT_DOMAIN); put32(&w, 4u); put32(&w, 2u); /* DOMAIN_ADSP */
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_MODULE_LIST);
+    put32(&w, 1u);
+    put32(&w, sg_id); put32(&w, sg_id); put32(&w, nmods);
+    for (unsigned i = 0; i < nmods; ++i) { put32(&w, mods[i].module); put32(&w, mods[i].iid); }
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_MODULE_PROP);
+    put32(&w, nmods);
+    for (unsigned i = 0; i < nmods; ++i) {
+        put32(&w, mods[i].iid); put32(&w, 1u); put32(&w, XAR_PROP_PORT_INFO);
+        put32(&w, 8u); put32(&w, mods[i].inputs); put32(&w, mods[i].outputs);
+    }
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_MODULE_CONN);
+    put32(&w, nlinks);
+    for (unsigned i = 0; i < nlinks; ++i) {
+        put32(&w, links[i].from); put32(&w, 1u); put32(&w, links[i].to); put32(&w, 2u);
+    }
+    xar_param_end(&w, at);
+    end_apm(&w, cmd);
+    return finish_gpr(&w);
+}
+
+uint32_t xar_open_mic_device(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token) {
+    static const XarMod mods[1] = {{XAR_MOD_CODEC_DMA_SOURCE, XAR_IID_MIC_DMA, 0u, 1u}};
+    return xar_open_single_sg(out, cap, port, token, XAR_SG_MIC, mods, 1u, 0, 0u);
+}
+
+uint32_t xar_open_capture_stream(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token) {
+    static const XarMod mods[3] = {
+        {XAR_MOD_PCM_CNV, XAR_IID_CAP_CNV, 1u, 1u},
+        {XAR_MOD_PCM_ENC, XAR_IID_CAP_ENC, 1u, 1u},
+        {XAR_MOD_RD_SHMEM, XAR_IID_CAP_SHMEM, 1u, 0u},
+    };
+    static const XarLink links[3] = {
+        {XAR_IID_MIC_DMA, XAR_IID_CAP_CNV},
+        {XAR_IID_CAP_CNV, XAR_IID_CAP_ENC},
+        {XAR_IID_CAP_ENC, XAR_IID_CAP_SHMEM},
+    };
+    return xar_open_single_sg(out, cap, port, token, XAR_SG_CAPTURE, mods, 3u, links, 3u);
+}
+
+uint32_t xar_config_mic_device(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                               uint32_t rate, uint16_t bits, uint16_t channels, uint32_t channel_mask) {
+    if (!rate || !bits || !channels || channels > 2u) return 0;
+    W w;
+    begin_gpr(&w, out, cap, port, AR_APM_IID, token, AR_OP_SET_CFG);
+    const uint32_t cmd = begin_apm(&w);
+    uint32_t at = xar_param_begin(&w, XAR_IID_MIC_DMA, XAR_PARAM_HW_EP_MF);
+    put32(&w, rate); put16(&w, bits); put16(&w, channels); put32(&w, 1u);
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, XAR_IID_MIC_DMA, XAR_PARAM_FRAME_FACTOR);
+    put32(&w, 1u);
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, XAR_IID_MIC_DMA, XAR_PARAM_CODEC_DMA_INTF);
+    put32(&w, 1u); /* LPAIF_RXTX */
+    put32(&w, 4u); /* CODEC_TX3 */
+    put32(&w, channel_mask);
+    xar_param_end(&w, at);
+    at = xar_param_begin(&w, XAR_IID_MIC_DMA, XAR_PARAM_HW_EP_PWR_MODE);
+    put32(&w, 0u);
+    xar_param_end(&w, at);
+    end_apm(&w, cmd);
+    return finish_gpr(&w);
+}
+
+static void xar_pcm_output(W *w, uint32_t iid, uint16_t bits, uint16_t channels) {
+    const uint32_t at = xar_param_begin(w, iid, XAR_PARAM_PCM_OUTPUT);
+    put32(w, 1u); put32(w, XAR_MEDIA_PCM); put32(w, (16u + channels + 3u) & ~3u);
+    put16(w, bits); put16(w, 1u); put16(w, bits); put16(w, bits - 1u);
+    put16(w, 1u); put16(w, 1u /* INTERLEAVED */); put16(w, 0u); put16(w, channels);
+    for (unsigned i = 0; i < channels; ++i) put8(w, i + 1u);
+    xar_param_end(w, at);
+}
+
+uint32_t xar_config_capture_stream(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                                   uint32_t rate, uint16_t bits, uint16_t channels) {
+    (void)rate;
+    if (!bits || !channels || channels > 2u) return 0;
+    W w;
+    begin_gpr(&w, out, cap, port, AR_APM_IID, token, AR_OP_SET_CFG);
+    const uint32_t cmd = begin_apm(&w);
+    xar_pcm_output(&w, XAR_IID_CAP_CNV, bits, channels);
+    xar_pcm_output(&w, XAR_IID_CAP_ENC, bits, channels);
+    end_apm(&w, cmd);
+    return finish_gpr(&w);
+}
+
+uint32_t xar_mic_graph_cmd(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                           uint32_t opcode, uint32_t sg) {
+    W w;
+    begin_gpr(&w, out, cap, port, AR_APM_IID, token, opcode);
+    const uint32_t cmd = begin_apm(&w);
+    const uint32_t at = xar_param_begin(&w, AR_APM_IID, XAR_PARAM_SG_LIST);
+    put32(&w, 1u);
+    put32(&w, sg);
+    xar_param_end(&w, at);
+    end_apm(&w, cmd);
+    return finish_gpr(&w);
+}
+
+uint32_t xar_read(uint8_t *out, uint32_t cap, uint32_t port, uint32_t token,
+                  uint64_t dsp_addr, uint32_t handle, uint32_t bytes) {
+    W w;
+    begin_gpr(&w, out, cap, port, XAR_IID_CAP_SHMEM, token, AR_OP_READ);
+    put32(&w, (uint32_t)dsp_addr);
+    put32(&w, (uint32_t)(dsp_addr >> 32));
+    put32(&w, handle);
+    put32(&w, bytes);
+    put32(&w, 0u); put32(&w, 0u); put32(&w, 0u); put32(&w, 0u);
+    return finish_gpr(&w);
+}
+
 static int parse_get_cfg(ArAnswer *a) {
     if (a->payload_bytes < 4u) return ArBad;
     a->status = le32(a->payload);
