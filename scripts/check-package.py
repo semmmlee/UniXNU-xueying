@@ -46,6 +46,13 @@ def main():
                        'ShengGpr.c ShengGpr.h XueyingAudioReach.c XueyingAudioReach.h ShengAudioAbi.h '
                        'ShengAudioClient.h ShengAudioStream.h ShengAudioService.cpp XueyingAudio.h '
                        'XueyingTfa9873.h XueyingAudioProbe.cpp '
+                       'VideoProbe.cpp VideoToolboxProbe.cpp '
+                       'ShengDpu9Backend.cpp OpenDpuVblank.cpp '
+                       'QcomQrtr.h QcomQrtr.c ShengQrtr.c '
+                       'QcomQshPb.h QcomQshAls.h ShengAls.c '
+                       'QcomTftpQrtr.h ShengTftp.c '
+                       'QcomFastrpcProto.h QcomFastrpcListener.h '
+                       'ShengSensorsVfs.h ShengFastRpc.cpp '
                        'QcomScm.h QcomQmp.c QcomQmp.h QcomGlink.c QcomGlink.h QcomSmem.c QcomSmem.h '
                        'QcomSmp2p.c QcomSmp2p.h GeniI2c.c GeniI2c.h ShengExternalDisplay.cpp '
                        'ShengDp.cpp ShengDp.h ShengDpCore.h ShengQmpDpTables.h '
@@ -70,6 +77,7 @@ def main():
                 'scripts/build-ath12k-wifi.py', 'scripts/build-qca-bluetooth.py',
                 'scripts/build-wifi-userspace.py', 'scripts/build-bluetooth-userspace.py',
                 'scripts/build-sheng-audio-hal.py', 'scripts/install-audio-hal-macos.sh',
+                'scripts/build-qcom-iris.py', 'scripts/stage-video-firmware.py', 'scripts/stage_firmware.py',
                 'hal/ShengAudioPlugIn.c', 'hal/Info.plist', 'hal/ShengAudioVolume.h', 'hal/ShengAudioMic.h',
                 'scripts/sheng_wifi_bdf.py', 'scripts/stage-bluetooth-firmware.py',
                 'scripts/hid-device-26C5035r.json', 'scripts/build-xueying-source-drivers.py'):

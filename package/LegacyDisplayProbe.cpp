@@ -597,6 +597,9 @@ extern "C" void xueying_sensors_start(void);
 extern "C" void sheng_audio_probe(void);
 extern "C" void sheng_usb_probe(void);
 extern "C" void sheng_backlight_probe(void);
+extern "C" void sheng_video_probe(void) __attribute__((weak_import));
+extern "C" void sheng_dpu9_backend_probe(void) __attribute__((weak_import));
+extern "C" void open_dpu_vblank_probe(void) __attribute__((weak_import));
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
 extern "C" void sheng_ethernet_probe(void);
 extern "C" void sheng_software_aes_probe(void);
@@ -696,12 +699,15 @@ void native_legacy_display_late_probe(void) {
     sheng_adsp_probe();
     xueying_sensors_start();
     sheng_audio_probe();
+    if (sheng_video_probe) sheng_video_probe();
     sheng_backlight_probe();
     sheng_buttons_probe();
 #if defined(XNU_TARGET_OS_OSX) && XNU_TARGET_OS_OSX
     sheng_ethernet_probe();
 #endif
     native_hid_input_probe();
+    if (sheng_dpu9_backend_probe) sheng_dpu9_backend_probe();
+    if (open_dpu_vblank_probe) open_dpu_vblank_probe();
     IOService *display=pendingLegacyDisplay;if(!display){native_legacy_display_checkpoint();return;}pendingLegacyDisplay=nullptr;
     native_legacy_surface_status=OSKextLoadKextWithIdentifier("com.apple.iokit.IOSurface");
     // The IOSurface root service: iOS and iPadOS name it IOCoreSurfaceRoot; macOS leaves it unnamed, so its name is its class,

@@ -41,7 +41,9 @@ constexpr uint64_t kCore = 0x0a600000, kAppleWindow = kCore + 0xc000, kQscratch 
 constexpr uint32_t kCmdDbSize = 0x20000, kIrq = 133 + 32, kSid = 0x40;
 constexpr unsigned kOwnedTcs = 2;   // shared with the microphone rail under the same lock
 struct Region {IOMemoryMap *map; volatile uint32_t *va;};
-Region gGcc, gScratch, gPhy, gTcsrMap;
+Region gGcc, gScratch, gPhy, gTcsrMap, gQmpPhy;
+IOLock *gPhyMuxLock;
+volatile bool gDpModeActive;
 bool gSuperSpeed;
 void stage(int value) {native_usb_stats[0] = (uint32_t)value;}
 bool mapRegion(Region &r, uint64_t pa, uint64_t bytes) {
@@ -226,8 +228,56 @@ void vbusOverride(bool on) {
     native_usb_stats[10] = *hs;
 }
 // OnePlus Open (xueying) has no PS5169 retimer (i2c@a80000 addr 0x28 is NXP NFC qcom,sn-nci).
-// Bring up symmetric USB 2.0 High-Speed via eUSB2 PHY + PM8550B repeater + UTMI clock.
-bool superSpeedInit() { return false; }
+// Drive the QMP USB3/DP combo PHY (0x088e8000) directly in USB 3.0 mode with TLMM GPIO 11 orientation;
+// never touch i2c@a80000. Serialized with qcom_qmp_set_dp_mode() under gPhyMuxLock.
+bool qmpInit(bool reverse) {
+    if (!gQmpPhy.va && !mapRegion(gQmpPhy, 0x088e8000, 0x3000)) return false;
+    volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
+    auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
+    auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
+    volatile uint32_t *reset = gGcc.va + 0x50000 / 4, *common = gGcc.va + 0x50008 / 4;
+    *reset = *reset | 1u; *common = *common | 1u; barrier(); IODelay(20);
+    *reset = *reset & ~1u; *common = *common & ~1u; barrier();
+    if (!rcg(0x39070, 0) || !branch(0x39060) || !branch(0x39064)) return false;
+    sm8550_gcc_update32(gGcc.va + 0x3906c / 4, 3u, 0);                          // the pipe clock comes from the PHY
+    sm8550_gcc_update32(gGcc.va + 0x39068 / 4, 0, 1u);
+    wr(kQmpComPower, rd(kQmpComPower) | 1u);
+    wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) | 0xfu);
+    wr(kQmpComTypec, (1u << 1) | (reverse ? 1u : 0u));                          // software port select
+    wr(kQmpComMode, 1u);                                                        // USB3_MODE
+    wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & ~0xcu);
+    wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
+    wr(kQmpComReset, rd(kQmpComReset) & ~1u);
+    wr(kQmpPowerDown, rd(kQmpPowerDown) | 1u);
+    for (const auto &w : kQmpUsb3Init) wr(w.offset, w.value);
+    wr(kQmpReset, rd(kQmpReset) & ~1u);
+    wr(kQmpStart, rd(kQmpStart) | 3u);
+    bool ok = false;
+    for (unsigned i = 0; i < 1000 && !ok; ++i) {ok = !(rd(kQmpStatus) & (1u << 6)); if (!ok) IODelay(200);}
+    native_usb_stats[33] = rd(kQmpStatus);
+    return ok;
+}
+bool readOrientationGpio(bool *outReverse) {
+    Region tlmm = {};
+    if (!mapRegion(tlmm, 0x0f100000, 0x10000)) return false;
+    const bool rev = (tlmm.va[(11 * 0x1000 + 4) / 4] & 1u) != 0u;               // orientation-gpios, tlmm 11, active high
+    tlmm.map->release();
+    *outReverse = rev;
+    return true;
+}
+bool superSpeedInit() {
+    unsigned ssEn = 1;
+    PE_parse_boot_argn("usb-ss", &ssEn, sizeof ssEn);
+    if (!ssEn) return false;
+    bool reverse = false;
+    if (!readOrientationGpio(&reverse)) return false;
+    native_usb_stats[34] = reverse ? 1u : 0u;
+    if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
+    const bool ok = __atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE) ? false : qmpInit(reverse);
+    if (gPhyMuxLock) IOLockUnlock(gPhyMuxLock);
+    IOLog("qcom-dwc3: usb3 qmp=%d rev=%u pcs=0x%x\n", ok ? 1 : 0, reverse ? 1u : 0u, native_usb_stats[33]);
+    return ok;
+}
 Region gSmmu;
 // Apple's controller driver does no cache maintenance: Apple's fabric is coherent. Here coherence comes from the SMMU's output
 // attributes, as in Linux (dma-coherent, IOMMU_CACHE page tables): a stage 1 context with an identity map of DRAM in 1 GiB blocks,
@@ -479,6 +529,7 @@ bool bringUp() {
     stage(7);
     phyInit();
     IOSleep(2);
+    if (!gPhyMuxLock) gPhyMuxLock = IOLockAlloc();
     gSuperSpeed = superSpeedInit();
     if (!gSuperSpeed) selectUtmiClock();
     stage(8);
@@ -571,8 +622,16 @@ void setCoreRole(int role) {
     gDeviceStackAllowed = role == kRoleDevice;
     repeater(false, role == kRoleHost);
 }
-// No-op while symmetric USB 2.0 High-Speed is active (avoids reading Xiaomi orientation GPIO 11).
-void followOrientation() {}
+// qmp_combo_typec_switch_set: re-align QMP lanes to TLMM GPIO 11 when a cable enters without DP Alt Mode.
+void followOrientation() {
+    bool reverse = false;
+    if (!readOrientationGpio(&reverse)) return;
+    if (__atomic_load_n(&gDpModeActive, __ATOMIC_ACQUIRE)) return;
+    if (gSuperSpeed && (reverse ? 1u : 0u) != native_usb_stats[34]) {
+        gSuperSpeed = superSpeedInit();
+        if (!gSuperSpeed) selectUtmiClock();
+    }
+}
 bool enterHost() {
     for (unsigned i = 46; i < 58; ++i) native_usb_stats[i] = 0;
     QcomDwc3Nub *nub = OSTypeAlloc(QcomDwc3Nub);
@@ -721,36 +780,57 @@ extern "C" void qcom_dwc3_vbus(int online) {
     gVbusOn = online != 0;
     cableChanged();
 }
-// The DP worker serializes combo PHY operations. USB only uses the UTMI path.
-static Region gQmpPhy;
+// The DP worker serializes combo PHY operations with USB 3.0 QMP setup under gPhyMuxLock.
 extern "C" bool xueying_combo_ready(void) {
     return __atomic_load_n(&comboReady, __ATOMIC_ACQUIRE) != 0;
 }
 extern "C" int qcom_qmp_set_dp_mode(bool dpActive, bool fourLane, bool reverse) {
     if (!xueying_combo_ready()) return -19;
-    bool ok = gQmpPhy.va != nullptr || mapRegion(gQmpPhy, 0x088e8000, 0x3000);
-    if (ok && (gGcc.va[0x39060 / 4] & (1u << 31))) {
-        ok = rcg(0x39070, 0) && branch(0x39060) && branch(0x39064);
-    }
-    if (ok) {
-        volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
-        auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
-        auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
-        wr(kQmpComPower, rd(kQmpComPower) | 1u);
-        wr(kQmpComTypec, (1u << 1) | (reverse ? 1u : 0u));
-        if (dpActive) {
+    if (gPhyMuxLock) IOLockLock(gPhyMuxLock);
+    __atomic_store_n(&gDpModeActive, dpActive, __ATOMIC_RELEASE);
+    bool ok = false;
+    if (dpActive) {
+        ok = gQmpPhy.va != nullptr || mapRegion(gQmpPhy, 0x088e8000, 0x3000);
+        if (ok && (gGcc.va[0x39060 / 4] & (1u << 31))) {
+            ok = rcg(0x39070, 0) && branch(0x39060) && branch(0x39064);
+        }
+        if (ok) {
+            volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
+            auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
+            auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
+            wr(kQmpComPower, rd(kQmpComPower) | 1u);
+            wr(kQmpComTypec, (1u << 1) | (reverse ? 1u : 0u));
             wr(kQmpComMode, fourLane ? 2u : 3u); // 2=DP_ONLY, 3=USB3+DP combo
             wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & (fourLane ? ~0x3u : ~0xfu));
             wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
             wr(kQmpComReset, rd(kQmpComReset) & ~1u);
             if (fourLane && gScratch.va) selectUtmiClock();
+        }
+    } else {
+        unsigned ssEn = 1;
+        PE_parse_boot_argn("usb-ss", &ssEn, sizeof ssEn);
+        if (ssEn && qmpInit(reverse)) {
+            gSuperSpeed = true;
+            native_usb_stats[34] = reverse ? 1u : 0u;
+            ok = true;
         } else {
-            wr(kQmpComMode, 1u); // USB3_MODE
-            wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & ~0xcu);
-            wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
-            wr(kQmpComReset, rd(kQmpComReset) & ~1u);
+            gSuperSpeed = false;
+            if (gScratch.va) selectUtmiClock();
+            ok = (gQmpPhy.va != nullptr);
+            if (ok) {
+                volatile uint8_t *base = reinterpret_cast<volatile uint8_t *>(gQmpPhy.va);
+                auto rd = [&](uint32_t o) {return *reinterpret_cast<volatile uint32_t *>(base + o);};
+                auto wr = [&](uint32_t o, uint32_t v) {*reinterpret_cast<volatile uint32_t *>(base + o) = v; barrier();};
+                wr(kQmpComMode, 1u); // USB3_MODE
+                wr(kQmpComResetOvrd, rd(kQmpComResetOvrd) & ~0xcu);
+                wr(kQmpComSwi, rd(kQmpComSwi) & ~3u);
+                wr(kQmpComReset, rd(kQmpComReset) & ~1u);
+            }
         }
     }
+    if (gPhyMuxLock) IOLockUnlock(gPhyMuxLock);
+    IOLog("qcom-dwc3: dp-mode active=%u lanes=%u rev=%u ok=%u\n",
+          dpActive ? 1u : 0u, fourLane ? 4u : 2u, reverse ? 1u : 0u, ok ? 1u : 0u);
     return ok ? 0 : -5;
 }
 

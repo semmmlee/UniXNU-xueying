@@ -1112,6 +1112,7 @@ bool askCapture() {
 }
 
 void stopInput();
+uint64_t framesNow();
 void startInput() {
     if (gAudio.capturing || !gAudio.micReady || gAudio.inputBlocked || !gAudio.up || nowMs() < gAudio.inputRetry) return;
     uint8_t b[GPR_MAX_PACKET];

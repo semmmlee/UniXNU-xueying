@@ -39,6 +39,7 @@ if ARCH != 'arm64e' or IOS_VERSION.split('.')[0] != '27' or BUILD != '26C5035r' 
     raise SystemExit('xueying build-gop-legacy-display-27.py supports arm64e macOS 27.3 (26C5035r) only.')
 
 ROOT = Path(__file__).resolve().parents[1]
+DEVICE = Path(os.environ.get('UNIXNU_DEVICE_DIR') or ROOT)
 OUT = ROOT / 'build/native-legacy-display'
 OUT.mkdir(parents=True, exist_ok=True)
 KITS = ROOT / 'kits/sheng'
@@ -538,10 +539,14 @@ BLUETOOTH = Path(os.environ.get('QCA_BLUETOOTH_DIR') or ROOT / 'drivers/QcaBluet
 require((BLUETOOTH / 'include/qbt.h').exists(), 'QcaBluetooth module directory (drivers/QcaBluetooth)')
 soc = ROOT / 'kits/Sm8550Platform'
 
+dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits/Sm8550Platform'))
 for stem, extra in [
     ('AdspProbe', ()),
     ('Wave4', ()),
     ('ShengDp', ('-Oz',)),
+    ('ShengDpu9Backend', dpu9_extra),
+    ('OpenDpuVblank', ()),
+    ('ShengFastRpc', ('-Oz',)),
     ('ShengPowerPolicy', ()),
     ('BacklightProbe', ()),
     ('OpenPanel', ()),
@@ -573,9 +578,36 @@ for stem, extra in [
 
 compile_c(KITS / 'AdspFirmware.c', board_dir / 'AdspFirmware.o', 'bsd/DEVELOPMENT/kern_exec.o.json')
 board_objects.append(board_dir / 'AdspFirmware.o')
-for stem in ('GeniI2c', 'QcomSmem', 'QcomSmp2p', 'QcomQmp', 'QcomGlink', 'QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot', 'ShengGpr', 'XueyingAudioReach'):
-    compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
+for stem in ('GeniI2c', 'QcomSmem', 'QcomSmp2p', 'QcomQmp', 'QcomGlink', 'QcomRpmh', 'ShengScm', 'QcomMdt', 'FatVolume', 'MhiBoot', 'ShengGpr', 'XueyingAudioReach', 'QcomQrtr', 'ShengQrtr', 'ShengAls', 'ShengTftp'):
+    c_extra = ('-Oz',) if stem in ('ShengAls', 'ShengTftp') else ()
+    compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'), extra=c_extra) if c_extra else compile_c(KITS / (stem + '.c'), board_dir / (stem + '.o'))
     board_objects.append(board_dir / (stem + '.o'))
+
+# --- 3b. Video (QcomIris VPU30 + VideoToolbox paravirtualized codec host) ---
+IRIS = Path(os.environ.get('QCOM_IRIS_DIR') or
+            (ROOT / 'drivers/QcomIris' if (ROOT / 'drivers/QcomIris').is_dir() else DEVICE / 'drivers/QcomIris'))
+require((IRIS / 'include/QcomIrisDevice.h').exists() and (IRIS / 'kernel/VtParavirt.cpp').exists(),
+        'QcomIris module directory (drivers/QcomIris)')
+IRIS_OUT = board_dir / 'qcom-iris'
+IRIS_OUT.mkdir(parents=True, exist_ok=True)
+board_objects += [Path(line.split(' ', 1)[1]) for line in run(
+    ['python3', ROOT / 'scripts/build-qcom-iris.py', IRIS, IRIS_OUT / 'c', '--tree', ROOT], text=True).splitlines()
+    if line.startswith('OBJ ')]
+for stem in ('Sm8550VideoCc', 'Sm8550AppsSmmu'):
+    compile_c(ROOT / 'kits/Sm8550Platform' / (stem + '.c'), IRIS_OUT / (stem + '.o'))
+    board_objects.append(IRIS_OUT / (stem + '.o'))
+iris_flags = ('-I', str(IRIS / 'include'), '-I', str(IRIS / 'kernel'), '-I', str(IRIS / 'shim'),
+              '-I', str(IRIS / 'deps/linux/drivers/media/platform/qcom/iris'),
+              '-I', str(ROOT / 'kits/Sm8550Platform'), '-I', str(ROOT / 'kits/ArmSmmu4K'))
+for src in (KITS / 'VideoProbe.cpp', KITS / 'VideoToolboxProbe.cpp',
+            IRIS / 'kernel/IrisMedia.cpp', IRIS / 'kernel/VtHost.cpp', IRIS / 'kernel/VtParavirt.cpp'):
+    compile_cpp(src, IRIS_OUT / (src.stem + '.o'), iris_flags + ('-Os',))
+run([llvm / 'llvm-objcopy', '--remove-section=__DATA,__mod_init_func',
+     '--globalize-symbol=__GLOBAL__sub_I_VtParavirt.cpp',
+     IRIS_OUT / 'VtParavirt.o', IRIS_OUT / 'VtParavirt.late.o'])
+board_objects += [IRIS_OUT / 'VideoProbe.o', IRIS_OUT / 'VideoToolboxProbe.o',
+                  IRIS_OUT / 'IrisMedia.o', IRIS_OUT / 'VtHost.o', IRIS_OUT / 'VtParavirt.late.o']
+print('Video: QcomIris decoder device and VideoToolbox host wired')
 
 board_objects += [Path(line.split(' ', 1)[1]) for line in run(
     ['python3', ROOT / 'scripts/build-ath12k-wifi.py', WIFI, board_dir / 'ath12k-wifi'], text=True).splitlines()
@@ -950,6 +982,16 @@ sources = [
     KITS / 'ShengAudioAbi.h', KITS / 'ShengAudioClient.h', KITS / 'ShengAudioStream.h',
     KITS / 'ShengAudioService.cpp', KITS / 'XueyingAudio.h',
     KITS / 'XueyingTfa9873.h', KITS / 'XueyingAudioProbe.cpp',
+    KITS / 'ShengDpu9Backend.cpp', KITS / 'OpenDpuVblank.cpp',
+    KITS / 'QcomQrtr.h', KITS / 'QcomQrtr.c', KITS / 'ShengQrtr.c',
+    KITS / 'QcomQshPb.h', KITS / 'QcomQshAls.h', KITS / 'ShengAls.c',
+    KITS / 'QcomTftpQrtr.h', KITS / 'ShengTftp.c',
+    KITS / 'QcomFastrpcProto.h', KITS / 'QcomFastrpcListener.h',
+    KITS / 'ShengSensorsVfs.h', KITS / 'ShengFastRpc.cpp',
+    KITS / 'VideoProbe.cpp', KITS / 'VideoToolboxProbe.cpp',
+    ROOT / 'scripts/build-qcom-iris.py',
+    ROOT / 'kits/Sm8550Platform/Sm8550VideoCc.c',
+    ROOT / 'kits/Sm8550Platform/Sm8550AppsSmmu.c',
     USB / 'QcomQmpUsb3.h', USB / 'QcomDwc3.cpp', USB / 'QcomEusb2Phy.h', USB / 'QcomUcsi.h',
     KITS / 'UsbProbe.cpp',
     KITS / 'ShengEthernet.cpp',

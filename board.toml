@@ -53,6 +53,7 @@ include = [
   "QcaBluetooth",
   "Adreno740",
   "NativeMetal",
+  "QcomIris",
 ]
 
 [kernel]

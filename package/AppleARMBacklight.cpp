@@ -24,6 +24,8 @@ volatile int32_t native_backlight_request[6];
 extern int open_panel_open(void);
 extern int open_panel_level(uint32_t level);
 extern void open_cover_panel_off(void);
+extern void sheng_als_notify_manual(int32_t nits_16_16) __attribute__((weak_import));
+extern void sheng_als_notify_display(int active) __attribute__((weak_import));
 }
 
 #ifdef __APPLE__
@@ -55,6 +57,7 @@ volatile uint64_t gRequest;
 volatile uint32_t gDisplayOff;
 volatile uint32_t gSystemAsleep;
 IOTimerEventSource *volatile gStateTimer;
+IOTimerEventSource *volatile gRequestTimer;
 
 void bump(int index) {
     native_backlight_stats[index] = native_backlight_stats[index] + 1;
@@ -330,6 +333,7 @@ public:
             return false;
         }
         __atomic_store_n(&gStateTimer, stateTimer, __ATOMIC_RELEASE);
+        __atomic_store_n(&gRequestTimer, request, __ATOMIC_RELEASE);
         if (!registerSleepWakeInterest(&sleepWake, nullptr, nullptr)) {
             IOLog("open backlight: no sleep/wake interest\n");
         }
@@ -346,13 +350,18 @@ public:
         uint32_t goal = 0u;
         uint64_t milliseconds = 0u;
         if (OSNumber *nits = OSDynamicCast(OSNumber, dictionary->getObject("brightness-nits"))) {
-            goal = levelForNits(static_cast<int32_t>(nits->unsigned32BitValue()));
+            const int32_t requestedNits = static_cast<int32_t>(nits->unsigned32BitValue());
+            goal = levelForNits(requestedNits);
+            if (&sheng_als_notify_manual && requestedNits > 0) sheng_als_notify_manual(requestedNits);
         } else if (OSNumber *brightness = OSDynamicCast(OSNumber, dictionary->getObject("brightness"))) {
             OSNumber *fadePeriod = OSDynamicCast(OSNumber, dictionary->getObject("FadePeriod"));
             const int32_t requested = static_cast<int32_t>(brightness->unsigned32BitValue());
             goal = requested < 0 ? 0u : static_cast<uint32_t>(requested) > kMaxLevel ? kMaxLevel : static_cast<uint32_t>(requested);
             milliseconds = fadePeriod ? ((static_cast<uint64_t>(fadePeriod->unsigned32BitValue()) * 1000ULL) >> 16) : 0u;
             if (milliseconds > 5000u) milliseconds = 5000u;
+            if (&sheng_als_notify_manual && goal > 0u) {
+                sheng_als_notify_manual(static_cast<int32_t>((static_cast<uint64_t>(milliNitsForLevel(goal)) << 16) / 1000u));
+            }
         } else {
             return kIOReturnSuccess;
         }
@@ -363,6 +372,20 @@ public:
         request->setTimeoutUS(1);
         publish(goal);
         return kIOReturnSuccess;
+    }
+
+    static void applyAls(int32_t nits_16_16) {
+        if (__atomic_load_n(&gDisplayOff, __ATOMIC_ACQUIRE) != 0u ||
+            __atomic_load_n(&gSystemAsleep, __ATOMIC_ACQUIRE) != 0u) {
+            return;
+        }
+        IOTimerEventSource *req = __atomic_load_n(&gRequestTimer, __ATOMIC_ACQUIRE);
+        if (!req) return;
+        const uint32_t goal = levelForNits(nits_16_16);
+        if (goal < kMinLevel) return;
+        const uint32_t fadeMs = 400u;
+        __atomic_store_n(&gRequest, (1ull << 63) | (static_cast<uint64_t>(goal) << 16) | fadeMs, __ATOMIC_RELEASE);
+        req->setTimeoutUS(1);
     }
 };
 
@@ -381,9 +404,23 @@ OSDefineDefaultStructors(ShengBacklight, IOService)
 OSDefineMetaClassAndStructors(ShengBacklight, IOService)
 #endif
 
+extern "C" void sheng_backlight_set_als(int32_t nits_16_16) {
+    ShengBacklight::applyAls(nits_16_16);
+}
+
+extern "C" uint64_t sheng_als_now_ms(void) {
+    uint64_t ns = 0;
+    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+    return ns / NSEC_PER_MSEC;
+}
+
 extern "C" void sheng_display_standby_notify(bool off) {
     const uint32_t next = off ? 1u : 0u;
     const uint32_t prev = __atomic_exchange_n(&gDisplayOff, next, __ATOMIC_ACQ_REL);
+    if (&sheng_als_notify_display) {
+        const int active = (!off && __atomic_load_n(&gSystemAsleep, __ATOMIC_ACQUIRE) == 0u) ? 1 : 0;
+        sheng_als_notify_display(active);
+    }
     if (prev != next) {
         IOLog("open backlight: display %s\n", off ? "off" : "on");
         if (IOTimerEventSource *timer = __atomic_load_n(&gStateTimer, __ATOMIC_ACQUIRE)) {

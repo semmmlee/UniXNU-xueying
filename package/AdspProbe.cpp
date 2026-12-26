@@ -687,6 +687,7 @@ extern "C" int sheng_adsp_send(ShengAdspChannel *c, const void *data, uint32_t l
     return 0;
 }
 
+extern "C" void sheng_qrtr_start(void) __attribute__((weak_import));
 extern "C" void xueying_pmic_start(void);
 
 extern "C" void sheng_adsp_probe(void) {
@@ -694,6 +695,8 @@ extern "C" void sheng_adsp_probe(void) {
     if (!PE_parse_boot_argn("adsp", &mode, sizeof mode) || !mode || native_adsp_stats[0]) return;
     gClientLock = IOLockAlloc();
     if (gClientLock && mode >= 2) {
+        // Register IPCRTR / QRTR (and ALS/TFTP/FastRPC when enabled) before ADSP boots.
+        if (&sheng_qrtr_start) sheng_qrtr_start();
         // Register PMIC_RTR_ADSP_APPS before the DSP boots and sends its first GLINK OPEN.
         xueying_pmic_start();
     }

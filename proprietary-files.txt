@@ -22,3 +22,6 @@
 #   - /vendor/firmware/vpu30_4v.mbn (Iris VPU30 video codec firmware for QcomIris)
 #   - WCN7850 Wi-Fi/BT firmware and board-2.bin (for Ath12kWifi / QcaBluetooth)
 #   - ADSP / AudioReach topology and TFA9873 speaker calibration (for NativeIOA2Audio)
+
+# Video
+qcom/sm8550/sheng/vpu30_4v.mbn|9713dad71d4945627ba211ae74871b75f9d32551fe8fa5db892683a78a5c664a
