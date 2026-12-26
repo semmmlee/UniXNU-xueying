@@ -301,9 +301,9 @@ bool gBoostMsExplicit;
 bool gHidBoost = true;
 bool gD0HidBoost = true;
 bool gGameKneeEnabled = true;
-bool gPanelOffSave = true;
+bool gPanelOffSave = false;
 bool gIdleL3Save = true;
-volatile uint32_t gPanelOffParkMode = SHENG_CPUFREQ_PANEL_PARK_ECORES;
+volatile uint32_t gPanelOffParkMode = SHENG_CPUFREQ_PANEL_PARK_OFF;
 uint32_t gLastAwdlPanelOff = 0u;
 bool gAntiLmhEnabled = true;
 bool gMemBcmGameCapEnabled = true;
@@ -1640,7 +1640,7 @@ extern "C" int sheng_cpufreq_bright_save_control(int set, int value) {
 
 extern "C" void sheng_cpufreq_probe(void) {
     unsigned mode = 0, capMHz = 0, minMHz = 0, eMinMHz = 768, boostMs = 1000, hidRenewMs = SHENG_CPUFREQ_HID_RENEW_DEFAULT_MS, frameMs = 300, framePct = 60, primeFramePct = 100, hidBoost = 1;
-    unsigned boostEn = 0, boostMaxC = 95, boostResumeC = 0, memBcmEn = 1, thermalLegacy = 0, eShedEn = 1, goldShedEn = 1, d2ShedTurbo = 0;
+    unsigned boostEn = 1, boostMaxC = 95, boostResumeC = 0, memBcmEn = 1, thermalLegacy = 0, eShedEn = 1, goldShedEn = 1, d2ShedTurbo = 0;
     PE_parse_boot_argn("cpufreq", &mode, sizeof(mode));
     PE_parse_boot_argn("cpufreq-cap", &capMHz, sizeof(capMHz));
     PE_parse_boot_argn("cpufreq-min", &minMHz, sizeof(minMHz));
@@ -1666,7 +1666,7 @@ extern "C" void sheng_cpufreq_probe(void) {
     static const char kArgMemBcmGameCap[] CF_RO_CONST = "cpufreq-mem-bcm-game-cap";
     PE_parse_boot_argn(kArgMemBcmGameCap, &memBcmGameCapEn, sizeof(memBcmGameCapEn));
     gMemBcmGameCapEnabled = (memBcmGameCapEn != 0);
-    unsigned panelOffSave = 1;
+    unsigned panelOffSave = 0;
     static const char kArgPanelOffSave[] CF_RO_CONST = "cpufreq-panel-off-save";
     PE_parse_boot_argn(kArgPanelOffSave, &panelOffSave, sizeof(panelOffSave));
     gPanelOffSave = (panelOffSave != 0);
@@ -1678,7 +1678,7 @@ extern "C" void sheng_cpufreq_probe(void) {
     static const char kArgBrightSave[] CF_RO_CONST = "cpufreq-bright-save";
     PE_parse_boot_argn(kArgBrightSave, &brightSave, sizeof(brightSave));
     __atomic_store_n(&sheng_bright_save, brightSave != 0 ? 1u : 0u, __ATOMIC_RELEASE);
-    unsigned panelOffPark = SHENG_CPUFREQ_PANEL_PARK_ECORES;
+    unsigned panelOffPark = SHENG_CPUFREQ_PANEL_PARK_OFF;
     static const char kArgPanelOffPark[] CF_RO_CONST = "cpufreq-panel-off-park";
     PE_parse_boot_argn(kArgPanelOffPark, &panelOffPark, sizeof(panelOffPark));
     if (panelOffPark > SHENG_CPUFREQ_PANEL_PARK_MAX) panelOffPark = SHENG_CPUFREQ_PANEL_PARK_MAX;

@@ -154,8 +154,6 @@ kernel_args = [
   "debug=0x14e",
   "log=1",
   "sheng-log=1",
-  "log-wifi=1",
-  "log-input=1",
   "kt_fixed_zones=120",
   "-no_slto_panic",
   "use_contiguous_hint=0",
@@ -178,6 +176,7 @@ kernel_args = [
   "sheng-dpu-scanout=2",
   "fb-half=2",
   "ca-triple-buffer=1",
+  "fb-gpu=1",
   "fb-bgra=1",
   "gpu-dcvs=1",
   "gpu-addon=1",
@@ -194,7 +193,7 @@ kernel_args = [
   "buttons=1",
   "backlight=1",
   "timebase-hz=24000000",
-  "vm_compression_limit=163840",
+  "vm_compression_limit=327680",
   "ci-mps=0",
   "offline-mobile-graphics-load=1",
   "offline-mobile-graphics-client=1",
@@ -272,7 +271,7 @@ thin-bezel = 1
 [adt.defaults.u32]
 sleep-disabled = 1
 vmm-present = 1
-"kern.maxvnodes" = 32768
+"kern.maxvnodes" = 131072
 
 [adt.chosen.u32]
 # SM8550 has no CTRR.
